@@ -37,6 +37,10 @@ jobs:
           name: junit-reports
           path: '**/build/reports/tests/'
   smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        schema: [clean, legacy]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -47,8 +51,45 @@ jobs:
       SMTP_PORT: 1
     steps:
       - uses: actions/checkout@v4
-      - name: Build and start full stack without SMTP
+      - name: Populate legacy Hibernate databases on the disposable runner
+        if: matrix.schema == 'legacy'
+        run: |
+          cat > legacy.yaml <<'YAML'
+          services:
+            habit-service:
+              environment:
+                SPRING_FLYWAY_ENABLED: "false"
+                SPRING_JPA_HIBERNATE_DDL_AUTO: update
+            savings-service:
+              environment:
+                SPRING_FLYWAY_ENABLED: "false"
+                SPRING_JPA_HIBERNATE_DDL_AUTO: update
+          YAML
+          docker compose -f compose.yaml -f legacy.yaml up -d --build --wait --wait-timeout 300
+          python3 scripts/smoke_auth.py
+          docker compose stop nginx habit-service savings-service
+          cat > snapshot.sh <<'SH'
+          set -eu
+          for pair in habit_db:habits savings_db:savings_transactions savings_db:savings_goals; do
+            db=${pair%:*}
+            table=${pair#*:}
+            docker compose exec -T postgres psql -U postgres -d "$db" -At -v ON_ERROR_STOP=1 \
+              -c "SELECT md5(to_jsonb(t)::text) FROM $table t ORDER BY id"
+          done
+          SH
+          bash snapshot.sh > before.txt
+          test -s before.txt
+      - name: Start services with Flyway
         run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Verify preserved records and applied migrations
+        if: matrix.schema == 'legacy'
+        run: |
+          bash snapshot.sh > after.txt
+          diff -u before.txt after.txt
+          for db in habit_db savings_db; do
+            docker compose exec -T postgres psql -U postgres -d "$db" -At -v ON_ERROR_STOP=1 \
+              -c "SELECT count(*) FROM flyway_schema_history WHERE version='1' AND success" | grep -qx 1
+          done
       - run: docker compose exec -T nginx nginx -t
       - name: Exercise cross-service guest ownership and conversion
         run: python3 scripts/smoke_auth.py
