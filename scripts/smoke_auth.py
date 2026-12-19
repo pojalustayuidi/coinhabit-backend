@@ -32,7 +32,7 @@ def sql(database, statement):
 
 
 def wait_ready():
-    for port, path in [(8080, "/api/auth/me"), (8081, "/api/habits"), (8082, "/api/savings/me")]:
+    for port, path in [(8080, "/api/auth/me"), (8080, "/api/habits"), (8080, "/api/savings/me")]:
         deadline = time.monotonic() + 180
         while True:
             try:
@@ -55,6 +55,8 @@ def fake_token(identity, expiry, secret):
 
 def main():
     wait_ready()
+    assert call(8080, "GET", "/healthz") == {"gateway": "UP"}
+    call(8080, "GET", "/api/habits-extra", expected=404)
     email = f"{uuid.uuid4()}@example.com"
     credentials = {"email": email, "nickname": "Smoke", "password": "password123"}
     regular = call(8080, "POST", "/api/auth/register", credentials, expected=201)
@@ -75,25 +77,25 @@ def main():
     assert owner_id != second["user"]["id"]
     assert first["user"]["isGuest"] and first["user"]["email"] == ""
     habits = [{"title": "Smoke habit", "monthlySpend": 3000}]
-    call(8081, "POST", "/api/habits", habits, owner, 201)
-    owned_habits = call(8081, "GET", "/api/habits", token=owner)
+    call(8080, "POST", "/api/habits", habits, owner, 201)
+    owned_habits = call(8080, "GET", "/api/habits", token=owner)
     habit_id = str(uuid.UUID(owned_habits[0]["id"]))
-    assert call(8081, "GET", "/api/habits", token=other) == []
-    call(8081, "PUT", f"/api/habits/{habit_id}", habits[0], other, 403)
-    call(8081, "PATCH", f"/api/habits/{habit_id}/archive", token=other, expected=403)
-    call(8081, "POST", f"/api/habits/{habit_id}/relapse", token=other, expected=403)
-    goal = call(8082, "POST", "/api/savings/goals", {"title": "Smoke goal", "targetAmount": 1000}, owner, 201)
+    assert call(8080, "GET", "/api/habits", token=other) == []
+    call(8080, "PUT", f"/api/habits/{habit_id}", habits[0], other, 403)
+    call(8080, "PATCH", f"/api/habits/{habit_id}/archive", token=other, expected=403)
+    call(8080, "POST", f"/api/habits/{habit_id}/relapse", token=other, expected=403)
+    goal = call(8080, "POST", "/api/savings/goals", {"title": "Smoke goal", "targetAmount": 1000}, owner, 201)
     goal_id = str(uuid.UUID(goal["id"]))
-    assert call(8082, "GET", "/api/savings/goals", token=other) == []
-    call(8082, "GET", f"/api/savings/goals/{goal_id}", token=other, expected=404)
-    call(8082, "PUT", f"/api/savings/goals/{goal_id}", {"title": "Stolen", "targetAmount": 50}, other, 404)
-    call(8082, "DELETE", f"/api/savings/goals/{goal_id}", token=other, expected=404)
+    assert call(8080, "GET", "/api/savings/goals", token=other) == []
+    call(8080, "GET", f"/api/savings/goals/{goal_id}", token=other, expected=404)
+    call(8080, "PUT", f"/api/savings/goals/{goal_id}", {"title": "Stolen", "targetAmount": 50}, other, 404)
+    call(8080, "DELETE", f"/api/savings/goals/{goal_id}", token=other, expected=404)
     # Seed one already-confirmed transaction; no change to accrual rules or scheduler.
     sql("savings_db", f"""INSERT INTO savings_transactions
         (id, event_id, habit_id, user_id, successful_day, monthly_spend, saved_amount, created_at)
         VALUES ('{uuid.uuid4()}', '{uuid.uuid4()}', '{habit_id}', '{owner_id}', '2020-01-01', 3000, 100, now());""")
-    assert call(8082, "GET", "/api/savings/me", token=owner)["totalSaved"] == 100
-    assert call(8082, "GET", "/api/savings/me", token=other)["totalSaved"] == 0
+    assert call(8080, "GET", "/api/savings/me", token=owner)["totalSaved"] == 100
+    assert call(8080, "GET", "/api/savings/me", token=other)["totalSaved"] == 0
 
     call(8080, "POST", "/api/auth/guest/upgrade", credentials, owner, 409)
     assert call(8080, "GET", "/api/auth/me", token=owner)["isGuest"]
@@ -101,9 +103,9 @@ def main():
     upgraded = call(8080, "POST", "/api/auth/guest/upgrade", credentials, owner)
     assert upgraded["user"]["id"] == owner_id and not upgraded["user"]["isGuest"]
     registered_token = upgraded["token"]
-    assert call(8081, "GET", "/api/habits", token=registered_token)[0]["id"] == habit_id
-    assert call(8082, "GET", f"/api/savings/goals/{goal_id}", token=registered_token)["goalId"] == goal_id
-    assert call(8082, "GET", "/api/savings/me", token=registered_token)["totalSaved"] == 100
+    assert call(8080, "GET", "/api/habits", token=registered_token)[0]["id"] == habit_id
+    assert call(8080, "GET", f"/api/savings/goals/{goal_id}", token=registered_token)["goalId"] == goal_id
+    assert call(8080, "GET", "/api/savings/me", token=registered_token)["totalSaved"] == 100
     assert call(8080, "GET", "/api/auth/me", token=other)["isGuest"]
     call(8080, "POST", "/api/auth/login", {"email": credentials["email"], "password": "password123"})
     secret = os.environ["JWT_SECRET"]
@@ -111,10 +113,10 @@ def main():
                   fake_token(owner_id, None, secret), fake_token("bad-uuid", int(time.time()) + 60, secret),
                   fake_token(owner_id, int(time.time()) + 60, "another-secret-value-at-least-32-bytes")]
     for invalid in bad_tokens:
-        for port, path in [(8080, "/api/auth/me"), (8081, "/api/habits"), (8082, "/api/savings/me")]:
+        for port, path in [(8080, "/api/auth/me"), (8080, "/api/habits"), (8080, "/api/savings/me")]:
             call(port, "GET", path, token=invalid, expected=401)
     # Authenticated principal comes exclusively from the token, not request query parameters.
-    assert call(8082, "GET", f"/api/savings/me?userId={owner_id}", token=other)["totalSaved"] == 0
+    assert call(8080, "GET", f"/api/savings/me?userId={owner_id}", token=other)["totalSaved"] == 0
     print("PASS: SMTP outage, registration/login, independent guests, all-service JWT rejection, ownership, upgrade with persisted data")
 
 

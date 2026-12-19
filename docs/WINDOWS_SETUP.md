@@ -8,7 +8,14 @@
 ```powershell
 git clone https://github.com/pojalustayuidi/coinhabit-backend.git
 cd coinhabit-backend
-git switch feat/android-mvp-auth
+git switch feat/backend-02-nginx
+powershell.exe -File .\scripts\start.ps1
+```
+
+Скрипт сохраняет существующий .env. Для старой БД используйте исходный .env. Для новой установки вручную вместо скрипта можно выполнить следующие команды один раз.
+
+```powershell
+if (Test-Path .env) { throw "Existing .env" }
 Copy-Item .env.example .env
 ```
 
@@ -61,20 +68,16 @@ $body = @{email='tester@example.com'; nickname='Tester'; password='test-password
 $auth = Invoke-RestMethod http://localhost:8080/api/auth/register -Method Post -ContentType 'application/json' -Body $body
 Invoke-RestMethod http://localhost:8080/api/auth/me -Headers @{Authorization="Bearer $($auth.token)"}
 $guest = Invoke-RestMethod http://localhost:8080/api/auth/guest -Method Post
-Invoke-RestMethod http://localhost:8081/api/habits -Headers @{Authorization="Bearer $($guest.token)"}
+Invoke-RestMethod http://localhost:8080/api/habits -Headers @{Authorization="Bearer $($guest.token)"}
 ```
 
 Для Android по USB:
 
 ```powershell
 adb reverse tcp:8080 tcp:8080
-adb reverse tcp:8081 tcp:8081
-adb reverse tcp:8082 tcp:8082
 ```
 
-Тогда клиент использует `http://127.0.0.1:8080`, `:8081`, `:8082` на устройстве. По Wi-Fi —
-IPv4 компьютера из `ipconfig`, одна сеть и разрешение портов в Windows Firewall для частной
-сети. Порты API Compose доступны с устройств сети; БД и management UI привязаны к loopback.
+Все API доступны через http://127.0.0.1:8080. Для эмулятора используйте http://10.0.2.2:8080. Wi-Fi по умолчанию закрыт. /healthz проверяет только NGINX. Контейнеры приложений проверяют ответ 401 на защищённый маршрут без JWT.
 Не публикуйте локальный стек напрямую в Интернет. Android-конфигурацию cleartext и base URL
 в этом PR не меняем.
 

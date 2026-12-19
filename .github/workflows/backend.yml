@@ -48,7 +48,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and start full stack without SMTP
-        run: docker compose up -d --build
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - run: docker compose exec -T nginx nginx -t
       - name: Exercise cross-service guest ownership and conversion
         run: python3 scripts/smoke_auth.py
       - name: Diagnostic logs
