@@ -41,7 +41,10 @@ class JwtAuthenticationFilter(
 
         // Проверяем подпись и срок действия JWT.
         val userId = try {
-            jwtService.extractUserId(token)
+            jwtService.authenticate(token)
+        } catch (_: java.io.IOException) {
+            response.status = 503
+            return
         } catch (e: JwtException) {
             rejectRequest(response)
             return
