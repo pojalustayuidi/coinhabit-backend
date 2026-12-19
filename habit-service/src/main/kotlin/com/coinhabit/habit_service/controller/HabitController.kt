@@ -43,9 +43,9 @@ class HabitController(
 
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    fun getUserHabits(): List<HabitResponse> {
+    fun getUserHabits(@RequestParam(required = false) status: String?): List<HabitResponse> {
         val userId = getCurrentUserId()
-        return habitService.getUserHabits(userId)
+        return habitService.getUserHabits(userId, status)
     }
 
     @PutMapping("/{id}")
@@ -84,4 +84,17 @@ class HabitController(
         val userId = getCurrentUserId()
         habitService.relapseHabit(id, userId)
     }
+
+    @GetMapping("/{id}")
+    fun getHabit(@PathVariable id: UUID) = habitService.getHabit(id, getCurrentUserId())
+
+    @PatchMapping("/{id}")
+    fun patch(@PathVariable id: UUID, @RequestBody request: com.coinhabit.habit_service.dto.HabitPatch) =
+        habitService.patch(id, getCurrentUserId(), request)
+
+    @PostMapping("/{id}/archive")
+    fun archive(@PathVariable id: UUID) = habitService.archiveHabit(id, getCurrentUserId())
+
+    @PostMapping("/{id}/restore")
+    fun restore(@PathVariable id: UUID) = habitService.restore(id, getCurrentUserId())
 }
