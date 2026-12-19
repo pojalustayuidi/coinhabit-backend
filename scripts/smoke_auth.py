@@ -103,6 +103,15 @@ def main():
     upgraded = call(8080, "POST", "/api/auth/guest/upgrade", credentials, owner)
     assert upgraded["user"]["id"] == owner_id and not upgraded["user"]["isGuest"]
     registered_token = upgraded["token"]
+    for path in ("/api/auth/me", "/api/habits", "/api/savings/me"):
+        call(8080, "GET", path, token=owner, expected=401)
+    call(8080, "PATCH", "/api/users/me", {"nickname": "Test"}, expected=401)
+    for invalid in ("   ", "a" * 81, "a\nb"):
+        call(8080, "PATCH", "/api/users/me", {"nickname": invalid}, registered_token, 400)
+    profile = call(8080, "PATCH", "/api/users/me", {"nickname": "  Updated  "}, registered_token)
+    assert profile["id"] == owner_id and profile["nickname"] == "Updated"
+    assert call(8080, "GET", "/api/auth/me", token=registered_token)["nickname"] == "Updated"
+    assert call(8080, "GET", "/api/auth/me", token=other)["nickname"] != "Updated"
     assert call(8080, "GET", "/api/habits", token=registered_token)[0]["id"] == habit_id
     assert call(8080, "GET", f"/api/savings/goals/{goal_id}", token=registered_token)["goalId"] == goal_id
     assert call(8080, "GET", "/api/savings/me", token=registered_token)["totalSaved"] == 100

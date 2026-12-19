@@ -31,6 +31,14 @@ class AuthService(
     private val logger = LoggerFactory.getLogger(AuthService::class.java)
 
     @Transactional
+    fun updateProfile(userId: UUID, request: com.coinhabit.auth_service.dto.UpdateProfileRequest): UserDto {
+        val user = userRepository.findForUpdate(userId)
+            ?: throw InvalidCredentialsException("Пользователь не найден")
+        user.nickname = request.nickname.trim()
+        return toDto(user)
+    }
+
+    @Transactional
     fun register(request: RegisterRequest): AuthResponse {
         val email = normalizeEmail(request.email)
         checkEmailAvailable(email)

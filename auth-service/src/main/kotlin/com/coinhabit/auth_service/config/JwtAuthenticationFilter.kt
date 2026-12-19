@@ -47,6 +47,7 @@ class JwtAuthenticationFilter(
                 if (
                     user != null &&
                     user.id == identity.userId &&
+                    user.guest == identity.guest &&
                     (identity.subject == user.id.toString() || identity.subject == user.email)
                 ) {
                     val role = if (
