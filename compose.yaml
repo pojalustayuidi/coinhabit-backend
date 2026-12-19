@@ -101,6 +101,7 @@ services:
     environment:
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/habit_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
       DB_USER: postgres
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
@@ -145,6 +146,7 @@ services:
     environment:
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/savings_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
       DB_USER: postgres
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
