@@ -30,7 +30,10 @@ class HabitManagementServiceTest {
         HabitRepository::class.java
     )
 
-    private val service = HabitService(repository)
+    private val outbox = mock(com.coinhabit.habit_service.repository.HabitDayOutboxRepository::class.java)
+    private fun at(time: String) = HabitService(repository, outbox,
+        java.time.Clock.fixed(Instant.parse(time), ZoneOffset.UTC))
+    private val service = at("2026-10-23T12:00:00Z")
 
     private fun createHabit(
         status: String = "active"
@@ -229,7 +232,7 @@ class HabitManagementServiceTest {
             HabitStreakCalculator.calculateCurrentStreak(
                 startDate = habit.startDate,
                 lastRelapseAt = habit.lastRelapseAt,
-                today = LocalDate.now(ZoneOffset.UTC),
+                today = LocalDate.parse("2026-10-23"),
                 zoneId = ZoneOffset.UTC
             )
 
@@ -322,5 +325,35 @@ class HabitManagementServiceTest {
             "Привычка не найдена",
             exception.message
         )
+    }
+
+    @Test
+    fun `old rate is frozen and archived dates are skipped after restore`() {
+        val h = createHabit()
+        stubHabit(h)
+        service.updateHabit(habitId, ownerId, HabitRequest("Test", BigDecimal("6000")))
+        assertEquals(BigDecimal("300.00"), h.recordedAmount)
+        at("2026-10-24T12:00:00Z").archiveHabit(habitId, ownerId)
+        assertEquals(BigDecimal("500.00"), h.recordedAmount)
+        val restored = at("2026-11-01T10:00:00Z").restore(habitId, ownerId)
+        assertEquals(0, restored.currentStreakDays)
+        val next = at("2026-11-02T10:00:00Z")
+        next.process(habitId)
+        next.process(habitId)
+        assertEquals(BigDecimal("700.00"), h.recordedAmount)
+        assertEquals(1, next.getHabit(habitId, ownerId).currentStreakDays)
+    }
+
+    @Test
+    fun `local midnight and repeated relapse keep the completed days`() {
+        val h = createHabit()
+        h.timezone = "Europe/Moscow"
+        stubHabit(h)
+        val midnight = at("2026-10-22T21:00:00Z")
+        midnight.relapseHabit(habitId, ownerId)
+        midnight.relapseHabit(habitId, ownerId)
+        assertEquals(LocalDate.parse("2026-10-22"), h.lastRecordedDay)
+        assertEquals(BigDecimal("300.00"), h.recordedAmount)
+        assertEquals(5, h.completedDaysBeforeCurrentStreak)
     }
 }

@@ -11,221 +11,165 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.ZoneId
+import java.time.Clock
+import com.coinhabit.habit_service.dto.HabitPatch
+import com.coinhabit.habit_service.entity.HabitDayOutbox
+import com.coinhabit.habit_service.repository.HabitDayOutboxRepository
 import java.util.NoSuchElementException
 import java.util.UUID
 
+
 @Service
 class HabitService(
-    private val habitRepository: HabitRepository
+    private val habitRepository: HabitRepository,
+    private val outbox: HabitDayOutboxRepository,
+    private val clock: Clock
 ) {
+    private fun title(value: String) = value.trim().also {
+        require(it.isNotBlank() && it.length <= 120 && it.none(Char::isISOControl)) { "Некорректное название" }
+    }
+
+    private fun amount(value: BigDecimal): BigDecimal {
+        require(value.signum() > 0 && value <= BigDecimal("99999999.99")) { "Некорректная сумма" }
+        return value.setScale(2, RoundingMode.HALF_UP).also {
+            require(it.signum() > 0) { "Слишком маленькая сумма" }
+        }
+    }
 
     @Transactional
-    fun createHabits(
-        userId: UUID,
-        requests: List<HabitRequest>
-    ) {
-        val now = Instant.now()
-
+    fun createHabits(userId: UUID, requests: List<HabitRequest>) {
+        require(requests.size in 1..50) { "Укажите от 1 до 50 привычек" }
+        val now = clock.instant()
         val habits = requests.map { request ->
-            Habit(
-                userId = userId,
-                title = request.title,
-                monthlySpend = request.monthlySpend,
-                startDate = now,
-                currentStreakDays = 0,
-                status = "active",
-                completedDaysBeforeCurrentStreak = 0
-            )
+            val timezone = request.timezone ?: "UTC"
+            require(timezone in ZoneId.getAvailableZoneIds()) { "Неизвестный часовой пояс" }
+            val zone = ZoneId.of(timezone)
+            val today = now.atZone(zone).toLocalDate()
+            val start = request.startDate ?: today
+            require(start in today.minusYears(10)..today) { "Недопустимая дата начала" }
+            Habit(userId = userId, title = title(request.title), monthlySpend = amount(request.monthlySpend),
+                startDate = if (request.startDate == null) now else start.atStartOfDay(zone).toInstant(),
+                timezone = timezone)
         }
-
         habitRepository.saveAll(habits)
     }
 
+    private fun Habit.today(now: Instant) = now.atZone(ZoneId.of(timezone)).toLocalDate()
+    private fun Habit.relapse() = lastRelapseAt?.takeIf { it >= (resumedAt ?: startDate) || today(it) == today(resumedAt ?: startDate) }
+    private fun Habit.streak(now: Instant) = HabitStreakCalculator.calculateCurrentStreak(
+        resumedAt ?: startDate, relapse(), today(now), ZoneId.of(timezone)
+    )
+    private fun Habit.daily() = monthlySpend.divide(BigDecimal("30"), 2, RoundingMode.HALF_UP)
+    private fun Habit.pending(now: Instant) = HabitDayPlanner.planCompletedDays(
+        resumedAt ?: startDate, relapse(), today(now), ZoneId.of(timezone), lastRecordedDay
+    )
+
+    private fun Habit.response(now: Instant): HabitResponse {
+        val active = status == "active"
+        val current = if (active) streak(now) else currentStreakDays
+        val unrecorded = if (active) pending(now).size else 0
+        return HabitResponse(requireNotNull(id), title, monthlySpend, startDate, current, status, lastRelapseAt,
+            recordedAmount + daily() * unrecorded.toBigDecimal(), timezone,
+            Math.addExact(completedDaysBeforeCurrentStreak, current))
+    }
+
     @Transactional(readOnly = true)
-    fun getUserHabits(userId: UUID): List<HabitResponse> {
-        val habits = habitRepository.findAllByUserId(userId)
+    fun getUserHabits(userId: UUID, status: String? = null): List<HabitResponse> {
+        require(status == null || status == "active" || status == "archived") { "Неизвестный статус" }
+        val now = clock.instant()
+        return habitRepository.findAllByUserId(userId).filter { status == null || it.status == status }
+            .map { it.response(now) }
+    }
 
-        val zoneId = ZoneOffset.UTC
-        val today = LocalDate.now(zoneId)
-
-        return habits.map { habit ->
-
-            val currentStreak = if (habit.status == "archived") {
-                habit.currentStreakDays
-            } else {
-                HabitStreakCalculator.calculateCurrentStreak(
-                    startDate = habit.startDate,
-                    lastRelapseAt = habit.lastRelapseAt,
-                    today = today,
-                    zoneId = zoneId
-                )
-            }
-
-            val totalDays = HabitStreakCalculator
-                .calculateTotalDays(
-                    completedDaysBeforeCurrentStreak =
-                        habit.completedDaysBeforeCurrentStreak,
-                    currentStreakDays = currentStreak
-                )
-
-            // Временная оценка экономии.
-            // Подтверждённая сумма хранится в Savings Service.
-            val savedAmount = habit.monthlySpend
-                .multiply(BigDecimal.valueOf(totalDays.toLong()))
-                .divide(
-                    BigDecimal("30"),
-                    2,
-                    RoundingMode.HALF_UP
-                )
-
-            HabitResponse(
-                id = requireNotNull(habit.id) {
-                    "У привычки отсутствует ID"
-                },
-                title = habit.title,
-                monthlySpend = habit.monthlySpend,
-                startDate = habit.startDate,
-                currentStreakDays = currentStreak,
-                status = habit.status,
-                lastRelapseAt = habit.lastRelapseAt,
-                savedAmount = savedAmount
-            )
-        }
+    private fun owned(id: UUID, owner: UUID): Habit {
+        val habit = habitRepository.findById(id).orElseThrow { NoSuchElementException("Привычка не найдена") }
+        if (habit.userId != owner) throw SecurityException("Нет доступа к привычке")
+        return habit
     }
 
     @Transactional
-    fun updateHabit(
-        habitId: UUID,
-        userId: UUID,
-        request: HabitRequest
-    ) {
-        val habit = habitRepository.findById(habitId)
-            .orElseThrow {
-                NoSuchElementException("Привычка не найдена")
-            }
+    fun getHabit(id: UUID, owner: UUID) = owned(id, owner).response(clock.instant())
 
-        if (habit.userId != userId) {
-            throw SecurityException(
-                "Нет прав на редактирование этой привычки"
+    // Update the cursor, estimate and durable events under the same row lock.
+    private fun settle(h: Habit, now: Instant) {
+        val days = h.pending(now)
+        if (days.isEmpty()) return
+        val id = requireNotNull(h.id)
+        outbox.saveAll(days.map { day ->
+            HabitDayOutbox(
+                id = UUID.nameUUIDFromBytes("habit-day:$id:${day.successfulDay}".toByteArray()),
+                habitId = id, userId = h.userId, successfulDay = day.successfulDay,
+                currentStreakDays = day.currentStreakDays, monthlySpend = h.monthlySpend
             )
-        }
-
-        require(habit.status == "active") {
-            "Нельзя редактировать архивную привычку"
-        }
-
-        val normalizedTitle = request.title.trim()
-
-        require(normalizedTitle.isNotBlank()) {
-            "Название привычки не может быть пустым"
-        }
-
-        require(normalizedTitle.length <= 120) {
-            "Название привычки не может быть длиннее 120 символов"
-        }
-
-        val normalizedAmount = request.monthlySpend
-            .setScale(2, RoundingMode.HALF_UP)
-
-        require(normalizedAmount > BigDecimal.ZERO) {
-            "Сумма трат должна быть больше нуля"
-        }
-
-        require(normalizedAmount.precision() <= 10) {
-            "Сумма трат слишком большая"
-        }
-
-        habit.title = normalizedTitle
-        habit.monthlySpend = normalizedAmount
-
-        habitRepository.save(habit)
+        })
+        h.recordedAmount += h.daily() * days.size.toBigDecimal()
+        h.lastRecordedDay = days.last().successfulDay
     }
 
     @Transactional
-    fun archiveHabit(
-        habitId: UUID,
-        userId: UUID
-    ) {
-        val habit = habitRepository.findById(habitId)
-            .orElseThrow {
-                NoSuchElementException("Привычка не найдена")
-            }
-
-        if (habit.userId != userId) {
-            throw SecurityException(
-                "Нет прав на архивирование этой привычки"
-            )
-        }
-
-        // Повторное архивирование ничего не меняет.
-        if (habit.status == "archived") {
-            return
-        }
-
-        require(habit.status == "active") {
-            "Можно архивировать только активную привычку"
-        }
-
-        val now = Instant.now()
-        val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
-
-        habit.currentStreakDays =
-            HabitStreakCalculator.calculateCurrentStreak(
-                startDate = habit.startDate,
-                lastRelapseAt = habit.lastRelapseAt,
-                today = today,
-                zoneId = ZoneOffset.UTC
-            )
-
-        habit.status = "archived"
-
-        habitRepository.save(habit)
+    fun process(id: UUID) {
+        val habit = habitRepository.findById(id).orElse(null) ?: return
+        if (habit.status == "active") settle(habit, clock.instant())
     }
 
     @Transactional
-    fun relapseHabit(
-        habitId: UUID,
-        userId: UUID
-    ) {
-        val habit = habitRepository.findById(habitId)
-            .orElseThrow {
-                NoSuchElementException("Привычка не найдена")
-            }
+    fun updateHabit(habitId: UUID, userId: UUID, request: HabitRequest) {
+        require(request.startDate == null && request.timezone == null) { "Дата и часовой пояс задаются при создании" }
+        patch(habitId, userId, HabitPatch(request.title, request.monthlySpend))
+    }
 
-        if (habit.userId != userId) {
-            throw SecurityException(
-                "Нет прав на сброс этой привычки"
-            )
+    @Transactional
+    fun patch(id: UUID, userId: UUID, request: HabitPatch): HabitResponse {
+        val h = owned(id, userId)
+        require(h.status == "active") { "Привычка в архиве" }
+        require(request.title != null || request.monthlySpend != null) { "Нет изменений" }
+        val newTitle = request.title?.let(::title) ?: h.title
+        val newAmount = request.monthlySpend?.let(::amount) ?: h.monthlySpend
+        val now = clock.instant()
+        settle(h, now)
+        h.title = newTitle
+        h.monthlySpend = newAmount
+        habitRepository.save(h)
+        return h.response(now)
+    }
+
+    @Transactional
+    fun archiveHabit(habitId: UUID, userId: UUID): HabitResponse {
+        val h = owned(habitId, userId)
+        val now = clock.instant()
+        if (h.status == "active") {
+            settle(h, now)
+            h.currentStreakDays = h.streak(now)
+            h.status = "archived"
+            habitRepository.save(h)
         }
+        return h.response(now)
+    }
 
-        require(habit.status == "active") {
-            "Нельзя сбросить архивную привычку"
+    @Transactional
+    fun restore(id: UUID, owner: UUID): HabitResponse {
+        val h = owned(id, owner)
+        val now = clock.instant()
+        if (h.status == "archived") {
+            h.completedDaysBeforeCurrentStreak = Math.addExact(h.completedDaysBeforeCurrentStreak, h.currentStreakDays)
+            h.currentStreakDays = 0
+            h.resumedAt = now
+            h.status = "active"
         }
+        return h.response(now)
+    }
 
-        val now = Instant.now()
-        val zoneId = ZoneOffset.UTC
-        val today = LocalDate.ofInstant(now, zoneId)
-
-        val completedCurrentStreak = HabitStreakCalculator
-            .calculateCurrentStreak(
-                startDate = habit.startDate,
-                lastRelapseAt = habit.lastRelapseAt,
-                today = today,
-                zoneId = zoneId
-            )
-
-        habit.completedDaysBeforeCurrentStreak =
-            HabitStreakCalculator.calculateTotalDays(
-                completedDaysBeforeCurrentStreak =
-                    habit.completedDaysBeforeCurrentStreak,
-                currentStreakDays = completedCurrentStreak
-            )
-
-        habit.currentStreakDays = 0
-        habit.lastRelapseAt = now
-        habit.status = "active"
-
-        habitRepository.save(habit)
+    @Transactional
+    fun relapseHabit(habitId: UUID, userId: UUID) {
+        val h = owned(habitId, userId)
+        require(h.status == "active") { "Привычка в архиве" }
+        val now = clock.instant()
+        if (h.lastRelapseAt?.let { h.today(it) } == h.today(now)) return
+        settle(h, now)
+        h.completedDaysBeforeCurrentStreak = Math.addExact(h.completedDaysBeforeCurrentStreak, h.streak(now))
+        h.currentStreakDays = 0
+        h.lastRelapseAt = now
+        habitRepository.save(h)
     }
 }

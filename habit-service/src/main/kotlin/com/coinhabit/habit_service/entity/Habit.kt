@@ -42,5 +42,12 @@ class Habit(
         name = "completed_days_before_current_streak",
         nullable = false
     )
-    var completedDaysBeforeCurrentStreak: Int = 0
+    var completedDaysBeforeCurrentStreak: Int = 0,
+
+    @Column(nullable = false)
+    var timezone: String = "UTC",
+    var resumedAt: Instant? = null,
+    var lastRecordedDay: java.time.LocalDate? = null,
+    @Column(nullable = false, precision = 18, scale = 2)
+    var recordedAmount: BigDecimal = BigDecimal.ZERO
 )
