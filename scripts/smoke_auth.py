@@ -126,6 +126,18 @@ def main():
             call(port, "GET", path, token=invalid, expected=401)
     # Authenticated principal comes exclusively from the token, not request query parameters.
     assert call(8080, "GET", f"/api/savings/me?userId={owner_id}", token=other)["totalSaved"] == 0
+    path = "/api/habits/" + habit_id
+    call(8080, "GET", path, token=other, expected=403)
+    assert call(8080, "GET", path, token=registered_token)["timezone"] == "UTC"
+    changed = call(8080, "PATCH", path, {"title": "  Edited  "}, registered_token)
+    assert changed["title"] == "Edited" and changed["monthlySpend"] == 3000
+    call(8080, "PATCH", path, {}, registered_token, 400)
+    assert call(8080, "POST", path + "/archive", token=registered_token)["status"] == "archived"
+    assert not call(8080, "GET", "/api/habits?status=active", token=registered_token)
+    call(8080, "POST", path + "/restore", token=other, expected=403)
+    assert call(8080, "POST", path + "/restore", token=registered_token)["currentStreakDays"] == 0
+    for extra in ({"timezone": "Wrong/City"}, {"startDate": "2999-01-01"}):
+        call(8080, "POST", "/api/habits", [{**habits[0], **extra}], registered_token, 400)
     print("PASS: SMTP outage, registration/login, independent guests, all-service JWT rejection, ownership, upgrade with persisted data")
 
 
