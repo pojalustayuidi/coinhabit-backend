@@ -145,6 +145,11 @@ jobs:
       - name: Verify Grafana data sources and trace correlation
         if: matrix.schema == 'monitoring'
         run: python3 scripts/check_monitoring.py
+      - name: Check documentation and authenticated Swagger requests in Chrome
+        if: matrix.schema == 'clean'
+        run: |
+          python3 -m pip install playwright==1.51.0 openapi-spec-validator==0.7.2
+          python3 scripts/check_swagger.py
       - name: Diagnostic logs
         if: failure()
         run: docker compose logs --no-color --tail=200
