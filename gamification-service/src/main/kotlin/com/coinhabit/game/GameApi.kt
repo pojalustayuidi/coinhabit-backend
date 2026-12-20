@@ -17,6 +17,7 @@ data class Join(val nickname: String)
 
 class Score(facts: List<Fact>) {
     // A relapse or reversal wins regardless of delivery order.
+    private val starts = facts.filter { it.startsSeries }.map { it.habitId to it.dayDate }.toSet()
     private val valid = facts.groupBy { it.habitId to it.dayDate }
         .filterValues { day -> day.all { it.success } }.keys
     val days = valid.groupingBy { it.second }.eachCount().map { (date, count) ->
@@ -26,11 +27,11 @@ class Score(facts: List<Fact>) {
 
     fun badges(): List<Achievement> {
         var best = 0
-        for (dates in valid.groupBy({ it.first }, { it.second }).values) {
+        for ((habit, dates) in valid.groupBy({ it.first }, { it.second })) {
             var last: LocalDate? = null
             var length = 0
             for (day in dates.sorted()) {
-                length = if (last?.plusDays(1) == day) length + 1 else 1
+                length = if (last?.plusDays(1) == day && (habit to day) !in starts) length + 1 else 1
                 best = maxOf(best, length)
                 last = day
             }
