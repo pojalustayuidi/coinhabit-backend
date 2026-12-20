@@ -67,10 +67,19 @@ jobs:
           YAML
           docker compose -f compose.yaml -f legacy.yaml up -d --build --wait --wait-timeout 300
           python3 scripts/smoke_auth.py
+          # Wait for the nine day events from the calendar scenario before freezing the DB.
+          # The tenth transaction is the ownership fixture inserted by smoke_auth.py.
+          for attempt in {1..100}; do
+            delivered=$(docker compose exec -T postgres psql -U postgres -d savings_db -At -v ON_ERROR_STOP=1 \
+              -c "SELECT count(*) FROM savings_transactions WHERE successful_day <> DATE '2020-01-01'")
+            if [ "$delivered" = 9 ]; then break; fi
+            sleep 2
+          done
+          test "$delivered" = 9
           docker compose stop nginx habit-service savings-service
           cat > snapshot.sh <<'SH'
           set -eu
-          for pair in habit_db:habits savings_db:savings_transactions savings_db:savings_goals; do
+          for pair in habit_db:habits habit_db:habit_day_records habit_db:habit_change_outbox savings_db:savings_transactions savings_db:savings_goals; do
             db=${pair%:*}
             table=${pair#*:}
             docker compose exec -T postgres psql -U postgres -d "$db" -At -v ON_ERROR_STOP=1 \
