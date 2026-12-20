@@ -11,67 +11,34 @@ data class PlannedHabitDay(
     val currentStreakDays: Int
 )
 
-object HabitDayPlanner {
+// Half-open interval. Summary and calendar reads never allocate one object per historical day.
+data class PendingDays(val streakStart: LocalDate, val first: LocalDate, val end: LocalDate) {
+    val size = Math.toIntExact(ChronoUnit.DAYS.between(first, end).coerceAtLeast(0L))
+    operator fun contains(day: LocalDate) = day >= first && day < end
 
-    fun planCompletedDays(
-        startDate: Instant,
-        lastRelapseAt: Instant?,
-        today: LocalDate,
-        zoneId: ZoneId,
-        lastRecordedDay: LocalDate?
-    ): List<PlannedHabitDay> {
-
-        // Определяем первый день текущей серии.
-        val streakStartDay = if (lastRelapseAt != null) {
-            // День срыва не засчитывается.
-            lastRelapseAt
-                .atZone(zoneId)
-                .toLocalDate()
-                .plusDays(1)
-        } else {
-            startDate
-                .atZone(zoneId)
-                .toLocalDate()
-        }
-
-        // Если часть дней уже записана в базу,
-        // не формируем их повторно.
-        val firstUnrecordedDay = if (
-            lastRecordedDay != null &&
-            !lastRecordedDay.isBefore(streakStartDay)
-        ) {
-            lastRecordedDay.plusDays(1)
-        } else {
-            streakStartDay
-        }
-
-        // Сегодня ещё не завершилось.
-        if (!firstUnrecordedDay.isBefore(today)) {
-            return emptyList()
-        }
-
-        val numberOfDays = ChronoUnit.DAYS.between(
-            firstUnrecordedDay,
-            today
-        )
-
-        return (0L until numberOfDays).map { offset ->
-
-            val day = firstUnrecordedDay.plusDays(offset)
-
-            val streakDays = ChronoUnit.DAYS.between(
-                streakStartDay,
-                day
-            ) + 1
-
-            require(streakDays <= Int.MAX_VALUE) {
-                "Слишком большая продолжительность серии"
-            }
-
-            PlannedHabitDay(
-                successfulDay = day,
-                currentStreakDays = streakDays.toInt()
-            )
+    fun planned(limit: Int = size): List<PlannedHabitDay> {
+        val offset = ChronoUnit.DAYS.between(streakStart, first)
+        return List(minOf(size, limit)) { index ->
+            PlannedHabitDay(first.plusDays(index.toLong()), Math.toIntExact(offset + index + 1))
         }
     }
+}
+
+object HabitDayPlanner {
+    fun window(
+        startDate: Instant, lastRelapseAt: Instant?, today: LocalDate,
+        zoneId: ZoneId, lastRecordedDay: LocalDate?
+    ): PendingDays {
+        val start = lastRelapseAt?.atZone(zoneId)?.toLocalDate()?.plusDays(1)
+            ?: startDate.atZone(zoneId).toLocalDate()
+        val first = if (lastRecordedDay != null && lastRecordedDay >= start)
+            lastRecordedDay.plusDays(1) else start
+        return PendingDays(start, first, today)
+    }
+
+    fun planCompletedDays(
+        startDate: Instant, lastRelapseAt: Instant?, today: LocalDate,
+        zoneId: ZoneId, lastRecordedDay: LocalDate?
+    ): List<PlannedHabitDay> =
+        window(startDate, lastRelapseAt, today, zoneId, lastRecordedDay).planned()
 }

@@ -20,7 +20,10 @@ class HabitScheduler(private val habits: HabitRepository, private val service: H
     fun processDailyHabits() {
         for (id in habits.activeIds()) {
             try {
-                service.process(id)
+                // A separate transaction per batch releases the row lock between chunks.
+                do {
+                    val more = service.process(id)
+                } while (more && !Thread.currentThread().isInterrupted)
             } catch (e: Exception) {
                 logger.error("Could not process habit {}", id, e)
             }

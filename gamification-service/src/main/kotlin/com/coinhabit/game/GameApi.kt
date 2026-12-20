@@ -100,12 +100,8 @@ class GameApi(private val facts: Facts, private val competitors: Competitors, pr
     fun board(@AuthenticationPrincipal id: UUID, @RequestParam(defaultValue="20") limit: Int,
               @RequestParam(defaultValue="0") offset: Int): List<Rank> {
         checkPage(limit, offset)
-        val scores = facts.ranked(LocalDate.now(ZoneOffset.UTC)).groupBy { it.userId }
-            .mapValues { Score(it.value).progress }
-        return competitors.findAll().sortedWith(compareByDescending<Competitor> { scores[it.id]?.xp ?: 0L }
-            .thenBy { it.joinedOn }.thenBy { it.id }).drop(offset).take(limit).mapIndexed { i, player ->
-                val result = scores[player.id] ?: Score.level(0)
-                Rank(offset + i + 1, player.nickname, result.xp, result.level, player.id == id)
-            }
+        return facts.ranked(LocalDate.now(ZoneOffset.UTC), limit, offset).mapIndexed { i, player ->
+            Rank(offset + i + 1, player.nickname, player.xp, Score.level(player.xp).level, player.id == id)
+        }
     }
 }

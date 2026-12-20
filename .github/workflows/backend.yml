@@ -164,6 +164,9 @@ jobs:
       - name: Race duplicate reports and reconcile balances across services
         if: matrix.schema == 'clean'
         run: python3 scripts/check_consistency.py
+      - name: Verify ranking pages, revocations and daily caps
+        if: matrix.schema == 'clean'
+        run: python3 scripts/check_board.py
       - name: Diagnostic logs
         if: failure()
         run: docker compose logs --no-color --tail=200
