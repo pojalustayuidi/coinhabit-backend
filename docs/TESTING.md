@@ -14,9 +14,10 @@ Workflow [backend.yml](../.github/workflows/backend.yml) запускается 
 |---|---|
 | windows-setup | Windows PowerShell, семь разных секретов, повторный запуск и обновление старого .env |
 | tests | Gradle, Java 25 и тесты четырёх приложений с PostgreSQL и RabbitMQ |
-| smoke (clean) | PowerShell на Linux с Docker, права ролей, HTTP через NGINX, остановка брокера, Swagger в Chrome, конкурентные запросы и перезапуск приложений |
+| smoke (clean) | PowerShell на Linux с Docker, права ролей, HTTP через NGINX, остановка брокера, Swagger в Chrome, конкурентные запросы и перезапуск приложений, проверка рейтинга и восстановление четырёх баз |
 | smoke (legacy) | Создание тестовых таблиц Habit и Savings под postgres с Hibernate update, переход на Flyway и сравнение записей |
 | smoke (monitoring) | Связь HTTP-запроса, логов и трейса через Grafana, данные JVM и RabbitMQ |
+| coolify | Сборка образов, запуск compose.vps.yaml с лимитами памяти, проверка шлюза и очереди Savings, контроль перезапусков и OOM |
 
 Скрипты smoke_auth.py и check_consistency.py предназначены для одноразового окружения. Первый создаёт тестовые аккаунты и финансовую запись через psql. На чистом стенде CI он останавливает RabbitMQ и моделирует повторную доставку. Второй сверяет баланс через API и в CI перезапускает приложения. Не запускайте их на рабочей базе.
 

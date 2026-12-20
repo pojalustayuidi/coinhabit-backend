@@ -8,11 +8,11 @@
 ```powershell
 git clone https://github.com/pojalustayuidi/coinhabit-backend.git
 cd coinhabit-backend
-git switch release/v1.0.0-rc1
+git switch main
 powershell.exe -File .\scripts\start.ps1
 ```
 
-При первом переходе с предыдущей ветки сохраните исходный .env и резервную копию баз.
+Перед обновлением сохраните исходный .env и резервную копию баз. Для существующего RabbitMQ проверьте [переход со старой очереди](COOLIFY_RU.md#переход-со-старой-очереди).
 Скрипт добавляет четыре отсутствующих пароля приложений. Существующие значения оставляет без изменений.
 Для запуска без PowerShell заполните в .env все семь секретов независимыми случайными значениями.
 
