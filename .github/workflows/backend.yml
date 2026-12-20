@@ -47,10 +47,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        schema: [clean, legacy]
+        schema: [clean, legacy, monitoring]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
+      GRAFANA_PASSWORD: ci-observability-only
+      COMPOSE_FILE: ${{ matrix.schema == 'monitoring' && 'compose.yaml:compose.monitoring.yaml' || 'compose.yaml' }}
       POSTGRES_PASSWORD: ci-postgres-only
       RABBITMQ_PASSWORD: ci-rabbit-only
       JWT_SECRET: ci-only-signing-secret-with-at-least-32-bytes
@@ -140,6 +142,9 @@ jobs:
         env:
           TEST_BROKER_OUTAGE: ${{ matrix.schema == 'clean' && '1' || '0' }}
         run: python3 scripts/smoke_auth.py
+      - name: Verify Grafana data sources and trace correlation
+        if: matrix.schema == 'monitoring'
+        run: python3 scripts/check_monitoring.py
       - name: Diagnostic logs
         if: failure()
         run: docker compose logs --no-color --tail=200

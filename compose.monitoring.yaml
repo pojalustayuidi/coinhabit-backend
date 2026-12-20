@@ -1,0 +1,83 @@
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
+  OTEL_BSP_SCHEDULE_DELAY: "1000"
+  OTEL_BLRP_SCHEDULE_DELAY: "1000"
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "true"
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=coursework
+
+services:
+  auth-service:
+    build:
+      target: monitored
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: auth-service
+    depends_on:
+      collector:
+        condition: service_started
+  habit-service:
+    build:
+      target: monitored
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: habit-service
+    depends_on:
+      collector:
+        condition: service_started
+  savings-service:
+    build:
+      target: monitored
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: savings-service
+    depends_on:
+      collector:
+        condition: service_started
+  gamification-service:
+    build:
+      target: monitored
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: gamification-service
+    depends_on:
+      collector:
+        condition: service_started
+
+  rabbitmq:
+    command: ["bash", "-ec", "rabbitmq-plugins enable --offline rabbitmq_prometheus && exec docker-entrypoint.sh rabbitmq-server"]
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.123.0
+    command: ["--config=/etc/otel.yaml"]
+    volumes:
+      - ./monitoring/collector.yaml:/etc/otel.yaml:ro
+    depends_on: [tempo, loki]
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./monitoring/tempo.yaml:/etc/tempo.yaml:ro
+  loki:
+    image: grafana/loki:3.4.2
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+  grafana:
+    image: grafana/grafana:11.6.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/coinhabit.json
+    volumes:
+      - ./monitoring/sources.yaml:/etc/grafana/provisioning/datasources/coinhabit.yaml:ro
+      - ./monitoring/provider.yaml:/etc/grafana/provisioning/dashboards/coinhabit.yaml:ro
+      - ./monitoring/coinhabit.json:/dashboards/coinhabit.json:ro
+    depends_on: [prometheus, tempo, loki]

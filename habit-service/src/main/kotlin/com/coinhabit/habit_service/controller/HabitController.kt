@@ -39,6 +39,7 @@ class HabitController(
     ) {
         val userId = getCurrentUserId()
         habitService.createHabits(userId, requests)
+        org.slf4j.LoggerFactory.getLogger(HabitController::class.java).info("habit.created count={}", requests.size)
     }
 
     @GetMapping
