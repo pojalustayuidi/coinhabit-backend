@@ -1,0 +1,222 @@
+
+services:
+  postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile.database
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}
+      POSTGRES_DB: coinhabit_auth
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d coinhabit_auth"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: coinhabit-broker
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: coinhabit
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in Coolify}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  # Also runs against pre-existing postgres volumes (init scripts only run once).
+  init-databases:
+    build:
+      context: .
+      dockerfile: Dockerfile.database
+    environment:
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set a unique password in Coolify}
+      HABIT_DB_PASSWORD: ${HABIT_DB_PASSWORD:?Set a unique password in Coolify}
+      SAVINGS_DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Set a unique password in Coolify}
+      GAMIFICATION_DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Set a unique password in Coolify}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}
+    command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "coinhabit_auth", "-v", "ON_ERROR_STOP=1", "-f", "/init-db.sql", "-f", "/db-roles.sql"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  auth-service:
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        SERVICE: auth-service
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: jdbc:postgresql://postgres:5432/coinhabit_auth
+      DB_USER: ch_auth
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set a unique password in Coolify}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in Coolify}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in Coolify}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP credentials}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP credentials}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-true}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM}
+      VERIFICATION_URL: ${VERIFICATION_URL:?Set the public HTTPS verification endpoint}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080;
+          printf 'GET /api/auth/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      init-databases:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  habit-service:
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        SERVICE: habit-service
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: jdbc:postgresql://postgres:5432/habit_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: ch_habit
+      DB_PASSWORD: ${HABIT_DB_PASSWORD:?Set a unique password in Coolify}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in Coolify}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in Coolify}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081;
+          printf 'GET /api/habits HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      init-databases:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  savings-service:
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        SERVICE: savings-service
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: jdbc:postgresql://postgres:5432/savings_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: ch_savings
+      DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Set a unique password in Coolify}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in Coolify}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in Coolify}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8082;
+          printf 'GET /api/savings/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      init-databases:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  gamification-service:
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        SERVICE: gamification-service
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: jdbc:postgresql://postgres:5432/gamification_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: ch_gamification
+      DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Set a unique password in Coolify}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in Coolify}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in Coolify}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8083;
+          printf 'GET /api/gamification/progress HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      init-databases:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  nginx:
+    restart: unless-stopped
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile.coolify
+    expose: ["8080"]
+    environment:
+      TRUSTED_PROXY: ${TRUSTED_PROXY:?Set the Coolify proxy IP or dedicated proxy subnet}
+    depends_on:
+      auth-service: {condition: service_healthy}
+      habit-service: {condition: service_healthy}
+      gamification-service: {condition: service_healthy}
+      savings-service: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:
+  rabbitmq_data:

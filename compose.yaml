@@ -41,10 +41,15 @@ services:
   init-databases:
     image: postgres:17-alpine
     environment:
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Run scripts/start.ps1}
+      HABIT_DB_PASSWORD: ${HABIT_DB_PASSWORD:?Run scripts/start.ps1}
+      SAVINGS_DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Run scripts/start.ps1}
+      GAMIFICATION_DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Run scripts/start.ps1}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - ./init-db.sql:/init-db.sql:ro
-    command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "coinhabit_auth", "-v", "ON_ERROR_STOP=1", "-f", "/init-db.sql"]
+      - ./db-roles.sql:/db-roles.sql:ro
+    command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "coinhabit_auth", "-v", "ON_ERROR_STOP=1", "-f", "/init-db.sql", "-f", "/db-roles.sql"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,9 +60,10 @@ services:
       args:
         SERVICE: auth-service
     environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/coinhabit_auth
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_USER: ch_auth
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
       JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
@@ -72,8 +78,20 @@ services:
       SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-false}
       MAIL_FROM: ${MAIL_FROM:-noreply@coinhabit.local}
       VERIFICATION_URL: ${VERIFICATION_URL:-http://localhost:8080/api/auth/verify-email}
-    ports:
-      - "8080:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080;
+          printf 'GET /api/auth/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     depends_on:
       init-databases:
         condition: service_completed_successfully
@@ -86,25 +104,28 @@ services:
       args:
         SERVICE: habit-service
     environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/habit_db
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: ch_habit
+      DB_PASSWORD: ${HABIT_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
-      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_AUTH: ${SMTP_AUTH:-false}
-      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
-      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-false}
-      MAIL_FROM: ${MAIL_FROM:-noreply@coinhabit.local}
-      VERIFICATION_URL: ${VERIFICATION_URL:-http://localhost:8080/api/auth/verify-email}
-    ports:
-      - "8081:8081"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081;
+          printf 'GET /api/habits HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     depends_on:
       init-databases:
         condition: service_completed_successfully
@@ -117,30 +138,84 @@ services:
       args:
         SERVICE: savings-service
     environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/savings_db
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: ch_savings
+      DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
-      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_AUTH: ${SMTP_AUTH:-false}
-      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
-      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-false}
-      MAIL_FROM: ${MAIL_FROM:-noreply@coinhabit.local}
-      VERIFICATION_URL: ${VERIFICATION_URL:-http://localhost:8080/api/auth/verify-email}
-    ports:
-      - "8082:8082"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8082;
+          printf 'GET /api/savings/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     depends_on:
       init-databases:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+
+  gamification-service:
+    build:
+      context: .
+      args:
+        SERVICE: gamification-service
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: jdbc:postgresql://postgres:5432/gamification_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: ch_gamification
+      DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Run scripts/start.ps1}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8083;
+          printf 'GET /api/gamification/progress HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      init-databases:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  nginx:
+    build: ./nginx
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      auth-service: {condition: service_healthy}
+      habit-service: {condition: service_healthy}
+      gamification-service: {condition: service_healthy}
+      savings-service: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   mailpit:
     image: axllent/mailpit:v1.27

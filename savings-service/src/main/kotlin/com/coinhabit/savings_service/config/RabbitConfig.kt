@@ -41,6 +41,8 @@ class RabbitConfig {
     fun savingsDayQueue(): Queue {
         return QueueBuilder
             .durable(QUEUE_NAME)
+            .deadLetterExchange(DEAD_LETTER_EXCHANGE)
+            .deadLetterRoutingKey(DEAD_LETTER_ROUTING_KEY)
             .build()
     }
 
@@ -95,4 +97,13 @@ class RabbitConfig {
             objectMapper
         )
     }
+
+    @Bean
+    fun revokedQueue(): Queue = QueueBuilder.durable("coinhabit.savings.revoked")
+        .deadLetterExchange(DEAD_LETTER_EXCHANGE)
+        .deadLetterRoutingKey(DEAD_LETTER_ROUTING_KEY).build()
+
+    @Bean
+    fun revokedBinding(revokedQueue: Queue, habitEventsExchange: TopicExchange): Binding =
+        BindingBuilder.bind(revokedQueue).to(habitEventsExchange).with("habit.day.revoked")
 }

@@ -1,93 +1,32 @@
-
 package com.coinhabit.habit_service.scheduler
 
-import com.coinhabit.habit_service.entity.HabitDayOutbox
-import com.coinhabit.habit_service.repository.HabitDayOutboxRepository
 import com.coinhabit.habit_service.repository.HabitRepository
-import com.coinhabit.habit_service.service.HabitDayPlanner
+import com.coinhabit.habit_service.service.HabitService
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
-import java.nio.charset.StandardCharsets
-import java.time.LocalDate
-import java.time.ZoneOffset
-import java.util.UUID
+import java.time.Clock
+
+@org.springframework.context.annotation.Configuration
+class HabitTimeConfig {
+    @org.springframework.context.annotation.Bean
+    fun clock(): Clock = Clock.systemUTC()
+}
 
 @Component
-class HabitScheduler(
-    private val habitRepository: HabitRepository,
-    private val outboxRepository: HabitDayOutboxRepository
-) {
+class HabitScheduler(private val habits: HabitRepository, private val service: HabitService) {
+    private val logger = org.slf4j.LoggerFactory.getLogger(HabitScheduler::class.java)
 
-    // Проверяем завершённые дни каждые 5 минут по UTC.
-    @Scheduled(
-        cron = "0 */5 * * * *",
-        zone = "UTC"
-    )
-    @Transactional
+    @Scheduled(cron = "0 */5 * * * *", zone = "UTC")
     fun processDailyHabits() {
-
-        val zoneId = ZoneOffset.UTC
-        val today = LocalDate.now(zoneId)
-
-        val activeHabits =
-            habitRepository.findAllByStatus("active")
-
-        activeHabits.forEach { habit ->
-
-            val habitId = requireNotNull(habit.id) {
-                "У привычки отсутствует ID"
+        for (id in habits.activeIds()) {
+            try {
+                // A separate transaction per batch releases the row lock between chunks.
+                do {
+                    val more = service.process(id)
+                } while (more && !Thread.currentThread().isInterrupted)
+            } catch (e: Exception) {
+                logger.error("Could not process habit {}", id, e)
             }
-
-            val lastRecordedDay = outboxRepository
-                .findTopByHabitIdOrderBySuccessfulDayDesc(
-                    habitId
-                )
-                ?.successfulDay
-
-            val daysToRecord = HabitDayPlanner
-                .planCompletedDays(
-                    startDate = habit.startDate,
-                    lastRelapseAt = habit.lastRelapseAt,
-                    today = today,
-                    zoneId = zoneId,
-                    lastRecordedDay = lastRecordedDay
-                )
-
-            if (daysToRecord.isEmpty()) {
-                return@forEach
-            }
-
-            val records = daysToRecord.map { day ->
-
-                // Постоянный ID для каждой пары
-                // "привычка + успешная дата".
-                val eventKey =
-                    "habit-day:$habitId:${day.successfulDay}"
-
-                val eventId = UUID.nameUUIDFromBytes(
-                    eventKey.toByteArray(
-                        StandardCharsets.UTF_8
-                    )
-                )
-
-                HabitDayOutbox(
-                    id = eventId,
-                    habitId = habitId,
-                    userId = habit.userId,
-                    successfulDay = day.successfulDay,
-                    currentStreakDays =
-                        day.currentStreakDays,
-
-                    // Сохраняем стоимость привычки
-                    // на момент формирования события.
-                    monthlySpend = habit.monthlySpend,
-
-                    published = false
-                )
-            }
-
-            outboxRepository.saveAll(records)
         }
     }
 }

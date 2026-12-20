@@ -43,3 +43,10 @@ data class UserDto(
     val emailVerified: Boolean = false,
     val isGuest: Boolean = false
 )
+
+data class UpdateProfileRequest(
+    @field:NotBlank(message = "Никнейм не может быть пустым")
+    @field:Size(max = 80)
+    @field:jakarta.validation.constraints.Pattern(regexp = "[^\\p{Cc}]*")
+    val nickname: String
+)

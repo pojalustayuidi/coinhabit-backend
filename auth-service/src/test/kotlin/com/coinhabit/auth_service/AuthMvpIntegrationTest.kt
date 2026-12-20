@@ -95,7 +95,8 @@ class AuthMvpIntegrationTest {
         assertEquals(first["user"]["id"].asText(), upgraded["user"]["id"].asText())
         assertFalse(upgraded["user"]["isGuest"].asBoolean())
         assertTrue(users.findById(UUID.fromString(second["user"]["id"].asText())).get().guest)
-        postJson("guest/upgrade", registration(), first["token"].asText(), 409)
+        postJson("guest/upgrade", registration(), first["token"].asText(), 401)
+        postJson("guest/upgrade", registration(), upgraded["token"].asText(), 409)
         postJson("request-verification", "{}", second["token"].asText(), 409)
     }
 

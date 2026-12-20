@@ -12,5 +12,7 @@ data class HabitResponse(
     val currentStreakDays: Int,
     val status: String,
     val lastRelapseAt: Instant?,
-    val savedAmount: BigDecimal // Динамически высчитанная экономия
+    val savedAmount: BigDecimal,
+    val timezone: String = "UTC",
+    val totalSuccessfulDays: Int = 0
 )

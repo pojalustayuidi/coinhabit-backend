@@ -22,14 +22,22 @@ class JwtAuthenticationFilter(
             return
         }
 
-        val jwt = authHeader.substring(7)
-        val userId = try { jwtService.extractUserId(jwt) } catch (e: Exception) { null }
+        val userId = try {
+            jwtService.authenticate(authHeader.substring(7).trim())
+        } catch (_: java.io.IOException) {
+            response.status = 503
+            return
+        } catch (_: io.jsonwebtoken.JwtException) {
+            response.status = 401
+            return
+        } catch (_: IllegalArgumentException) {
+            response.status = 401
+            return
+        }
 
-        if (userId != null && SecurityContextHolder.getContext().authentication == null) {
-            if (jwtService.isTokenValid(jwt)) {
-                val authToken = UsernamePasswordAuthenticationToken(userId, null, listOf(SimpleGrantedAuthority("ROLE_USER")))
-                SecurityContextHolder.getContext().authentication = authToken
-            }
+        if (SecurityContextHolder.getContext().authentication == null) {
+            SecurityContextHolder.getContext().authentication =
+                UsernamePasswordAuthenticationToken(userId, null, listOf(SimpleGrantedAuthority("ROLE_USER")))
         }
         filterChain.doFilter(request, response)
     }

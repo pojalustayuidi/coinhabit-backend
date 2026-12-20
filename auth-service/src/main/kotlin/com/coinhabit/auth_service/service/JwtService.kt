@@ -13,7 +13,8 @@ import javax.crypto.SecretKey
 
 data class JwtIdentity(
     val subject: String,
-    val userId: UUID
+    val userId: UUID,
+    val guest: Boolean = false
 )
 
 @Service
@@ -46,6 +47,7 @@ class JwtService(
         return Jwts.builder()
             .subject(subject)
             .claim("role", role)
+            .claim("guest", guest)
             .claim("userId", userId)
             .issuedAt(Date(now))
             .expiration(Date(now + lifetime))
@@ -55,8 +57,7 @@ class JwtService(
 
     fun isTokenValid(token: String): Boolean {
         return try {
-            val expiration = extractAllClaims(token).expiration
-            expiration != null && expiration.after(Date())
+            extractIdentity(token) != null
         } catch (e: Exception) {
             false
         }
@@ -74,6 +75,13 @@ class JwtService(
                 ?: return null
 
             val userId = UUID.fromString(userIdValue)
+            if (userId.toString() != userIdValue) return null
+            // Legacy JWTs have no account type. Only still-active guests may use them.
+            val guest = when (val value = claims["guest"]) {
+                null -> true
+                is Boolean -> value
+                else -> return null
+            }
 
             val expiration = claims.expiration
                 ?: return null
@@ -84,7 +92,8 @@ class JwtService(
 
             JwtIdentity(
                 subject = subject,
-                userId = userId
+                userId = userId,
+                guest = guest
             )
         } catch (e: Exception) {
             null

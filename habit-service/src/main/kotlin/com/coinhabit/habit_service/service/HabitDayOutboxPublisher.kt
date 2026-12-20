@@ -22,7 +22,7 @@ class HabitDayOutboxPublisher(
     )
 
     @Scheduled(
-        fixedDelayString = "PT1M",
+        fixedDelayString = "PT3S",
         initialDelayString = "PT10S"
     )
     fun publishPendingEvents() {
@@ -88,13 +88,6 @@ class HabitDayOutboxPublisher(
                 record.published = true
                 outboxRepository.save(record)
 
-                logger.info(
-                    "Опубликован успешный день {} привычки {}, monthlySpend={}",
-                    record.successfulDay,
-                    record.habitId,
-                    record.monthlySpend
-                )
-
             } catch (exception: InterruptedException) {
                 Thread.currentThread().interrupt()
 
@@ -110,6 +103,46 @@ class HabitDayOutboxPublisher(
                     record.id,
                     exception
                 )
+                // Leave the remaining batch pending while the broker is unavailable.
+                return
+            }
+        }
+    }
+}
+
+@Component
+class RevocationPublisher(
+    private val changes: com.coinhabit.habit_service.repository.HabitChanges,
+    private val rabbit: RabbitTemplate
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Scheduled(fixedDelayString = "PT5S", initialDelayString = "PT5S")
+    fun publish() {
+        val pending = changes.findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc("HabitDayRevoked") +
+            changes.findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc("HabitRelapsed")
+        for (row in pending) {
+            try {
+                val receipt = CorrelationData(UUID.randomUUID().toString())
+                val event = mapOf(
+                    "version" to 1, "eventId" to row.id, "originalEventId" to row.originalEventId,
+                    "userId" to row.userId, "habitId" to row.habitId, "successfulDay" to row.dayDate,
+                    "amount" to row.amount, "occurredAt" to row.createdAt
+                )
+                val key = if (row.eventType == "HabitRelapsed") "habit.relapsed" else "habit.day.revoked"
+                rabbit.convertAndSend("habit.events", key, event, receipt)
+                if (!receipt.future.get(10, TimeUnit.SECONDS).ack || receipt.returned != null) {
+                    log.warn("Unconfirmed revocation {}", row.id)
+                    continue
+                }
+                row.published = true
+                changes.save(row)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (e: Exception) {
+                log.warn("Revocation {} pending retry", row.id, e)
+                return
             }
         }
     }

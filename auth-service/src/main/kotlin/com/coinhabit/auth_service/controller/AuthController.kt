@@ -95,6 +95,10 @@ class AuthController(
         }
     }
 
+    @GetMapping("/session")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun checkSession() = Unit
+
     @GetMapping("/me")
     @ResponseStatus(HttpStatus.OK)
     fun getMe(): UserDto {
@@ -114,3 +118,13 @@ data class ResendVerificationRequest(
     @field:Size(max = 254)
     val email: String
 )
+
+@RestController
+@RequestMapping("/api/users")
+class ProfileController(private val authService: AuthService) {
+    @PatchMapping("/me")
+    fun updateProfile(
+        principal: java.security.Principal,
+        @Valid @RequestBody request: com.coinhabit.auth_service.dto.UpdateProfileRequest
+    ): UserDto = authService.updateProfile(UUID.fromString(principal.name), request)
+}
