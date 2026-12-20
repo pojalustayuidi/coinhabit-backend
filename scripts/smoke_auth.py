@@ -195,6 +195,37 @@ def main():
     assert len(rows) == 10 and rows[-1]["status"] == "PENDING"
     assert rows[-3]["status"] == "RELAPSED" and rows[-3]["amount"] == 0
     assert rows[-2]["amount"] == 100
+    def savings(route, token=registered_token, status=200):
+        return call(8080, "GET", "/api/savings/" + route, token=token, expected=status)
+
+    hid = path.split("/")[-1]
+    assert savings("summary")["totalSaved"] == 800
+    totals = {item["habitId"]: item["totalSaved"] for item in savings("by-habit")}
+    assert totals[hid] == 700 and sum(totals.values()) == 800
+    goal_state = savings("goals/" + str(goal_id))
+    assert goal_state["remainingAmount"] == 200 and goal_state["progressPercent"] == 80
+    assert not goal_state["achieved"]
+    for period in ("day", "week", "month"):
+        route = f"analytics?period={period}&from={days_ago(9)}&to={days_ago(0)}&habitId={hid}"
+        points = savings(route)
+        assert sum(p["amount"] for p in points) == 700
+        assert all(p["amount"] == 0 for p in savings(route, other))
+        if period == "day":
+            assert len(points) == 10 and points[-3]["amount"] == points[-8]["amount"] == 0
+    ledger = []
+    for page in range(3):
+        part = savings(f"transactions?size=4&page={page}&habitId={hid}")
+        assert part["hasNext"] == (page < 2)
+        ledger.extend(part["items"])
+    assert len(ledger) == len({row["eventId"] for row in ledger}) == 11
+    assert sum(row["amount"] for row in ledger) == 700
+    assert sum(row["type"] == "REVERSAL" for row in ledger) == 2
+    assert not savings(f"transactions?habitId={hid}", other)["items"]
+    assert not savings("by-habit", other)
+    for route in ("transactions?size=101", "transactions?page=-1", "analytics?period=bad",
+                  "analytics?from=2025-01-02&to=2025-01-01", "analytics?from=invalid"):
+        savings(route, status=400)
+    print("PASS: net reports, pagination, goal progress and isolation")
     print("PASS: calendar, historical rates, duplicate reports and streaks")
     print("PASS: SMTP outage, registration/login, independent guests, all-service JWT rejection, ownership, upgrade with persisted data")
 
