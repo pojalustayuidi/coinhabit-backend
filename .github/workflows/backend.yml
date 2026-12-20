@@ -31,6 +31,8 @@ jobs:
         run: bash habit-service/gradlew -p habit-service --no-daemon build
       - name: Build and test savings
         run: bash savings-service/gradlew -p savings-service --no-daemon build
+      - name: Test XP and achievement rules
+        run: bash savings-service/gradlew -p gamification-service --no-daemon build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
