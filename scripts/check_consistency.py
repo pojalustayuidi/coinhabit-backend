@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
+import os
+import subprocess
 from threading import Barrier
 import time
 import urllib.request
@@ -82,3 +84,22 @@ assert not ledger["hasNext"] and len(ledger["items"]) == 14
 assert sum(Decimal(str(row["amount"])) for row in ledger["items"]) == total
 assert sum(row["xp"] for row in api("GET", "gamification/transactions")) == 43
 print("PASS: atomic batch, 32 concurrent requests in four groups, 14 ledger entries, 1706.66 and 43 XP")
+
+# Restart applications on the disposable runner only. Keep the same token.
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    services = ["auth-service", "habit-service", "savings-service", "gamification-service"]
+    subprocess.run(["docker", "compose", "restart", *services], check=True, timeout=120)
+    deadline = time.monotonic() + 210
+    while True:
+        ready = subprocess.check_output(
+            ["docker", "compose", "ps", "--status", "running", "--format", "{{.Service}} {{.Health}}"],
+            text=True).splitlines()
+        if all(name + " healthy" in ready for name in services):
+            break
+        assert time.monotonic() < deadline, ready
+        time.sleep(3)
+    assert api("GET", "auth/me")["id"] == guest["user"]["id"]
+    assert {h["id"] for h in api("GET", "habits")} == {p.split("/")[-1] for p in paths.values()}
+    eventually("1706.66", 43)
+    assert len(api("GET", "savings/transactions?size=100")["items"]) == 14
+    print("PASS: same session, habits, ledger, balance and XP after restarting four applications")
