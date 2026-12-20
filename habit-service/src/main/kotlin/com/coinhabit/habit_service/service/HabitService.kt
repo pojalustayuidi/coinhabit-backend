@@ -18,12 +18,15 @@ import com.coinhabit.habit_service.entity.HabitDayOutbox
 import com.coinhabit.habit_service.repository.HabitDayOutboxRepository
 import java.util.NoSuchElementException
 import java.util.UUID
+import com.coinhabit.habit_service.repository.*
 
 
 @Service
 class HabitService(
     private val habitRepository: HabitRepository,
     private val outbox: HabitDayOutboxRepository,
+    private val calendar: HabitCalendar,
+    private val changes: HabitChanges,
     private val clock: Clock
 ) {
     private fun title(value: String) = value.trim().also {
@@ -92,16 +95,22 @@ class HabitService(
     fun getHabit(id: UUID, owner: UUID) = owned(id, owner).response(clock.instant())
 
     // Update the cursor, estimate and durable events under the same row lock.
-    private fun settle(h: Habit, now: Instant) {
-        val days = h.pending(now)
+    private fun settle(h: Habit, now: Instant, exclude: LocalDate? = null) {
+        val days = h.pending(now).filterNot { it.successfulDay == exclude }
         if (days.isEmpty()) return
         val id = requireNotNull(h.id)
-        outbox.saveAll(days.map { day ->
+        val events = days.map { day ->
             HabitDayOutbox(
                 id = UUID.nameUUIDFromBytes("habit-day:$id:${day.successfulDay}".toByteArray()),
                 habitId = id, userId = h.userId, successfulDay = day.successfulDay,
-                currentStreakDays = day.currentStreakDays, monthlySpend = h.monthlySpend
+                currentStreakDays = if (exclude != null && day.successfulDay > exclude)
+                    minOf(day.currentStreakDays, java.time.temporal.ChronoUnit.DAYS.between(exclude, day.successfulDay).toInt())
+                else day.currentStreakDays, monthlySpend = h.monthlySpend
             )
+        }
+        outbox.saveAll(events)
+        calendar.saveAll(events.map {
+            HabitDayRecord(it.id, id, it.successfulDay, "SUCCESS", h.daily(), it.id)
         })
         h.recordedAmount += h.daily() * days.size.toBigDecimal()
         h.lastRecordedDay = days.last().successfulDay
@@ -162,14 +171,87 @@ class HabitService(
 
     @Transactional
     fun relapseHabit(habitId: UUID, userId: UUID) {
-        val h = owned(habitId, userId)
+        report(habitId, userId, null)
+    }
+
+    @Transactional
+    fun report(id: UUID, owner: UUID, date: LocalDate?): Report {
+        val h = owned(id, owner)
         require(h.status == "active") { "Привычка в архиве" }
         val now = clock.instant()
-        if (h.lastRelapseAt?.let { h.today(it) } == h.today(now)) return
-        settle(h, now)
-        h.completedDaysBeforeCurrentStreak = Math.addExact(h.completedDaysBeforeCurrentStreak, h.streak(now))
-        h.currentStreakDays = 0
-        h.lastRelapseAt = now
+        val today = h.today(now)
+        val day = date ?: today
+        require(day in today.minusDays(7)..today && day >= h.today(h.startDate)) { "Недопустимая дата" }
+        val old = calendar.findByHabitIdAndDayDate(id, day)
+        if (old?.status == "RELAPSED" || h.lastRelapseAt?.let { h.today(it) } == day)
+            return Report(false, day, h.response(now))
+        require(day == today || old?.status == "SUCCESS" || h.pending(now).any { it.successfulDay == day }) {
+            "Нет данных за эту дату"
+        }
+        val total = h.completedDaysBeforeCurrentStreak + h.streak(now)
+        settle(h, now, day)
+        if (old != null) {
+            changes.save(HabitChange(UUID.randomUUID(), id, owner, day, "HabitDayRevoked", now,
+                old.originalEventId, old.amount))
+            h.recordedAmount -= old.amount
+        }
+        val record = old ?: HabitDayRecord(UUID.randomUUID(), id, day, "RELAPSED", BigDecimal.ZERO)
+        record.status = "RELAPSED"
+        record.amount = BigDecimal.ZERO
+        record.reportedAt = now
+        calendar.save(record)
+        changes.save(HabitChange(UUID.randomUUID(), id, owner, day, "HabitRelapsed", now))
+        if (h.lastRelapseAt?.let { h.today(it) < day } != false)
+            h.lastRelapseAt = if (day == today) now else day.atStartOfDay(ZoneId.of(h.timezone)).toInstant()
+        h.currentStreakDays = h.streak(now)
+        h.completedDaysBeforeCurrentStreak = total - h.currentStreakDays - (if (day < today) 1 else 0)
         habitRepository.save(h)
+        return Report(true, day, h.response(now))
+    }
+
+    @Transactional
+    fun history(id: UUID, owner: UUID, from: LocalDate?, to: LocalDate?): List<Entry> {
+        val h = owned(id, owner)
+        val now = clock.instant()
+        val today = h.today(now)
+        val end = to ?: today
+        val start = from ?: maxOf(h.today(h.startDate), end.minusDays(29))
+        require(start <= end && end <= today && start >= end.minusDays(365)) { "Период до 366 дней" }
+        val rows = calendar.findAllByHabitIdAndDayDateBetween(id, start, end).associateBy { it.dayDate }
+        val pending = if (h.status == "active") h.pending(now).map { it.successfulDay }.toSet() else emptySet()
+        return start.datesUntil(end.plusDays(1)).toList().map { day ->
+            val row = rows[day]
+            when {
+                row != null -> Entry(day, row.status, row.amount)
+                day in pending -> Entry(day, "SUCCESS", h.daily())
+                day == today && h.status == "active" -> Entry(day, "PENDING", BigDecimal.ZERO)
+                else -> Entry(day, "NO_DATA", BigDecimal.ZERO)
+            }
+        }
+    }
+
+    @Transactional
+    fun stats(id: UUID, owner: UUID): Stats {
+        val h = owned(id, owner)
+        val now = clock.instant()
+        val view = h.response(now)
+        val records = calendar.findAllByHabitIdOrderByDayDateAsc(id)
+        val successes = records.filter { it.status == "SUCCESS" }.map { it.dayDate } +
+            if (h.status == "active") h.pending(now).map { it.successfulDay } else emptyList()
+        var best = view.currentStreakDays
+        var run = 0
+        var previous: LocalDate? = null
+        for (day in successes) {
+            run = if (previous?.plusDays(1) == day && h.resumedAt?.let { h.today(it) } != day) run + 1 else 1
+            best = maxOf(best, run)
+            previous = day
+        }
+        return Stats(view.currentStreakDays, best, view.totalSuccessfulDays,
+            records.count { it.status == "RELAPSED" }, view.savedAmount)
     }
 }
+
+data class Entry(val date: LocalDate, val status: String, val amount: BigDecimal)
+data class Stats(val currentStreak: Int, val longestStreak: Int, val totalSuccessfulDays: Int,
+    val relapseCount: Int, val savedAmount: BigDecimal)
+data class Report(val created: Boolean, val relapseDate: LocalDate, val habit: HabitResponse)
