@@ -32,7 +32,8 @@ fun main(args: Array<String>) { runApplication<Game>(*args) }
 
 @Entity
 @Table(name = "game_facts")
-class Fact(@Id val id: UUID, val userId: UUID, val habitId: UUID, val dayDate: LocalDate, val success: Boolean)
+class Fact(@Id val id: UUID, val userId: UUID, val habitId: UUID, val dayDate: LocalDate, val success: Boolean,
+    @Column(nullable = false) val startsSeries: Boolean = false)
 
 @Entity
 @Table(name = "competitors")
@@ -61,6 +62,6 @@ class GameListener(private val facts: Facts) {
         if (facts.existsById(id)) return
         facts.save(Fact(id, UUID.fromString(body.path("userId").asText()),
             UUID.fromString(body.path("habitId").asText()), LocalDate.parse(body.path("successfulDay").asText()),
-            route == "habit.day.passed"))
+            route == "habit.day.passed", body.path("currentStreakDays").asInt() == 1))
     }
 }
