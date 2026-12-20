@@ -110,7 +110,7 @@ class HabitService(
         }
         outbox.saveAll(events)
         calendar.saveAll(events.map {
-            HabitDayRecord(it.id, id, it.successfulDay, "SUCCESS", h.daily(), it.id)
+            HabitDayRecord(it.id, id, it.successfulDay, "SUCCESS", h.daily(), it.id, startsSeries = it.currentStreakDays == 1)
         })
         h.recordedAmount += h.daily() * days.size.toBigDecimal()
         h.lastRecordedDay = days.last().successfulDay
@@ -236,13 +236,14 @@ class HabitService(
         val now = clock.instant()
         val view = h.response(now)
         val records = calendar.findAllByHabitIdOrderByDayDateAsc(id)
+        val starts = records.filter { it.startsSeries }.map { it.dayDate }.toSet()
         val successes = records.filter { it.status == "SUCCESS" }.map { it.dayDate } +
             if (h.status == "active") h.pending(now).map { it.successfulDay } else emptyList()
         var best = view.currentStreakDays
         var run = 0
         var previous: LocalDate? = null
         for (day in successes) {
-            run = if (previous?.plusDays(1) == day && h.resumedAt?.let { h.today(it) } != day) run + 1 else 1
+            run = if (previous?.plusDays(1) == day && day !in starts && h.resumedAt?.let { h.today(it) } != day) run + 1 else 1
             best = maxOf(best, run)
             previous = day
         }
