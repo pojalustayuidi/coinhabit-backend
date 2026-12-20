@@ -138,6 +138,33 @@ def main():
     assert call(8080, "POST", path + "/restore", token=registered_token)["currentStreakDays"] == 0
     for extra in ({"timezone": "Wrong/City"}, {"startDate": "2999-01-01"}):
         call(8080, "POST", "/api/habits", [{**habits[0], **extra}], registered_token, 400)
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone.utc).date()
+    def days_ago(n):
+        return (today - timedelta(days=n)).isoformat()
+
+    call(8080, "POST", "/api/habits", [{"title": "Calendar", "startDate": days_ago(9),
+         "monthlySpend": 3000}], registered_token, 201)
+    items = call(8080, "GET", "/api/habits", token=registered_token)
+    path = "/api/habits/" + next(h["id"] for h in items if h["title"] == "Calendar")
+    call(8080, "PATCH", path, {"monthlySpend": 6000}, registered_token)
+    url = path + "/relapses"
+    call(8080, "POST", url, {"relapseDate": days_ago(2)}, other, 403)
+    for n in (8, -1):
+        call(8080, "POST", url, {"relapseDate": days_ago(n)}, registered_token, 400)
+    for n in (2, 7):
+        body = {"relapseDate": days_ago(n)}
+        assert call(8080, "POST", url, body, registered_token, 201)["created"]
+        assert not call(8080, "POST", url, body, registered_token)["created"]
+    stats = call(8080, "GET", path + "/stats", token=registered_token)
+    assert stats["currentStreak"] == 1 and stats["longestStreak"] == 4, stats
+    assert stats["totalSuccessfulDays"] == 7 and stats["relapseCount"] == 2, stats
+    assert stats["savedAmount"] == 700, stats
+    rows = call(8080, "GET", path + "/history?from=" + days_ago(9), token=registered_token)
+    assert len(rows) == 10 and rows[-1]["status"] == "PENDING"
+    assert rows[-3]["status"] == "RELAPSED" and rows[-3]["amount"] == 0
+    assert rows[-2]["amount"] == 100
+    print("PASS: calendar, historical rates, duplicate reports and streaks")
     print("PASS: SMTP outage, registration/login, independent guests, all-service JWT rejection, ownership, upgrade with persisted data")
 
 

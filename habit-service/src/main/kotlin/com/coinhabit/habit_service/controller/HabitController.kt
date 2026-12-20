@@ -97,4 +97,27 @@ class HabitController(
 
     @PostMapping("/{id}/restore")
     fun restore(@PathVariable id: UUID) = habitService.restore(id, getCurrentUserId())
+
+    @GetMapping("/{id}/history")
+    fun history(@PathVariable id: UUID,
+        @RequestParam(required = false) from: java.time.LocalDate?,
+        @RequestParam(required = false) to: java.time.LocalDate?) =
+        habitService.history(id, getCurrentUserId(), from, to)
+
+    @GetMapping("/{id}/stats")
+    fun stats(@PathVariable id: UUID) = habitService.stats(id, getCurrentUserId())
+
+    @PostMapping("/{id}/relapses")
+    fun report(@PathVariable id: UUID, @RequestBody request: RelapseRequest):
+        org.springframework.http.ResponseEntity<com.coinhabit.habit_service.service.Report> {
+        val result = habitService.report(id, getCurrentUserId(), requireNotNull(request.relapseDate))
+        return org.springframework.http.ResponseEntity.status(if (result.created) 201 else 200).body(result)
+    }
+
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException::class,
+        org.springframework.web.method.annotation.MethodArgumentTypeMismatchException::class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    fun invalidInput() = mapOf("status" to 400, "message" to "Некорректный формат данных")
 }
+
+data class RelapseRequest(val relapseDate: java.time.LocalDate? = null)
