@@ -29,4 +29,14 @@ class ScoreTest {
         }
         assertEquals(Level(300,4,460), Score.level(300))
     }
+
+    @Test
+    fun `restore splits consecutive dates without removing XP`() {
+        val records = (1..7).map { day ->
+            Fact(UUID.randomUUID(), owner, habit, LocalDate.of(2026, 12, day), true, day in listOf(1, 4, 6))
+        }
+        val score = Score(records)
+        assertEquals(70L, score.progress.xp)
+        assertEquals(3, score.badges().first { it.code == "STREAK_7" }.progress)
+    }
 }
