@@ -19,6 +19,7 @@ class HabitDayRecord(
     @Column(nullable = false, precision = 14, scale = 2) var amount: BigDecimal,
     val originalEventId: UUID? = null,
     var reportedAt: Instant? = null,
+    @field:org.hibernate.annotations.ColumnDefault("false")
     @Column(nullable = false) val startsSeries: Boolean = false
 )
 
