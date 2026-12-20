@@ -124,7 +124,9 @@ class RevocationPublisher(
 
     @Scheduled(fixedDelayString = "PT5S", initialDelayString = "PT5S")
     fun publish() {
-        for (row in changes.findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc("HabitDayRevoked")) {
+        val pending = changes.findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc("HabitDayRevoked") +
+            changes.findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc("HabitRelapsed")
+        for (row in pending) {
             try {
                 val receipt = CorrelationData(UUID.randomUUID().toString())
                 val event = mapOf(
@@ -132,7 +134,8 @@ class RevocationPublisher(
                     "userId" to row.userId, "habitId" to row.habitId, "successfulDay" to row.dayDate,
                     "amount" to row.amount, "occurredAt" to row.createdAt
                 )
-                rabbit.convertAndSend("habit.events", "habit.day.revoked", event, receipt)
+                val key = if (row.eventType == "HabitRelapsed") "habit.relapsed" else "habit.day.revoked"
+                rabbit.convertAndSend("habit.events", key, event, receipt)
                 if (!receipt.future.get(10, TimeUnit.SECONDS).ack || receipt.returned != null) {
                     log.warn("Unconfirmed revocation {}", row.id)
                     continue
