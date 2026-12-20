@@ -18,7 +18,8 @@ class HabitDayRecord(
     @Column(nullable = false) var status: String,
     @Column(nullable = false, precision = 14, scale = 2) var amount: BigDecimal,
     val originalEventId: UUID? = null,
-    var reportedAt: Instant? = null
+    var reportedAt: Instant? = null,
+    @Column(nullable = false) val startsSeries: Boolean = false
 )
 
 interface HabitCalendar : JpaRepository<HabitDayRecord, UUID> {
