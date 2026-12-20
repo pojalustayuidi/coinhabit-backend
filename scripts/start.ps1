@@ -1,3 +1,4 @@
+param([switch]$PrepareOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if (!(Test-Path .env)) {
@@ -31,9 +32,14 @@ try {
 if ($updated -cne $original) {
     [IO.File]::WriteAllText($path, $updated, [Text.UTF8Encoding]::new($false))
 }
+if ($PrepareOnly) { return }
 docker compose config --quiet
 if ($LASTEXITCODE) { throw 'Check .env and Docker Compose' }
 docker compose up -d --build --wait --wait-timeout 300
 if ($LASTEXITCODE) { docker compose ps -a; throw 'Check docker compose logs --tail=80' }
 docker compose ps
-Invoke-RestMethod http://127.0.0.1:8080/healthz
+$gateway = 'http://127.0.0.1:8080'
+$result = Invoke-RestMethod "$gateway/healthz"
+if ($result.gateway -ne 'UP') { throw 'NGINX is not ready' }
+$api = Invoke-RestMethod "$gateway/swagger/openapi.json"
+Write-Host "CoinHabit $($api.info.version) - $gateway/swagger/"
