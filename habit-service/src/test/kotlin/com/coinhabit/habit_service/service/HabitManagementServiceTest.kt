@@ -32,6 +32,8 @@ class HabitManagementServiceTest {
 
     private val outbox = mock(com.coinhabit.habit_service.repository.HabitDayOutboxRepository::class.java)
     private fun at(time: String) = HabitService(repository, outbox,
+        mock(com.coinhabit.habit_service.repository.HabitCalendar::class.java),
+        mock(com.coinhabit.habit_service.repository.HabitChanges::class.java),
         java.time.Clock.fixed(Instant.parse(time), ZoneOffset.UTC))
     private val service = at("2026-10-23T12:00:00Z")
 
