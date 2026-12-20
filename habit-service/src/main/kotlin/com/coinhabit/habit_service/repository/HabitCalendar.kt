@@ -41,4 +41,6 @@ class HabitChange(
     @Column(nullable = false) var published: Boolean = false
 )
 
-interface HabitChanges : JpaRepository<HabitChange, UUID>
+interface HabitChanges : JpaRepository<HabitChange, UUID> {
+    fun findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc(eventType: String): List<HabitChange>
+}

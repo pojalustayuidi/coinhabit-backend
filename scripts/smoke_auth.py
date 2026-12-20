@@ -152,10 +152,41 @@ def main():
     call(8080, "POST", url, {"relapseDate": days_ago(2)}, other, 403)
     for n in (8, -1):
         call(8080, "POST", url, {"relapseDate": days_ago(n)}, registered_token, 400)
-    for n in (2, 7):
-        body = {"relapseDate": days_ago(n)}
-        assert call(8080, "POST", url, body, registered_token, 201)["created"]
-        assert not call(8080, "POST", url, body, registered_token)["created"]
+    def await_balance(expected):
+        deadline = time.monotonic() + 180
+        while True:
+            balance = call(8080, "GET", "/api/savings/me", token=registered_token)["totalSaved"]
+            if balance == expected:
+                return
+            assert time.monotonic() < deadline, (balance, expected)
+            time.sleep(2)
+
+    # Includes the original ownership fixture of 100.
+    await_balance(1000)
+    outage = os.getenv("TEST_BROKER_OUTAGE") == "1"
+    if outage:
+        subprocess.run(["docker", "compose", "stop", "rabbitmq"], check=True)
+    try:
+        for n in (2, 7):
+            body = {"relapseDate": days_ago(n)}
+            assert call(8080, "POST", url, body, registered_token, 201)["created"]
+            assert not call(8080, "POST", url, body, registered_token)["created"]
+        if outage:
+            time.sleep(7)
+            assert call(8080, "GET", "/api/savings/me", token=registered_token)["totalSaved"] == 1000
+    finally:
+        if outage:
+            subprocess.run(["docker", "compose", "start", "rabbitmq"], check=True)
+    await_balance(800)
+    if outage:
+        # Simulate lost publisher confirmations on the disposable CI database.
+        hid = uuid.UUID(path.split("/")[-1])
+        sql("habit_db", f"UPDATE habit_change_outbox SET published=false WHERE habit_id='{hid}' AND event_type='HabitDayRevoked'")
+        time.sleep(15)
+        sql("habit_db", f"""SELECT 1 / (count(*)=2)::int FROM habit_change_outbox
+            WHERE habit_id='{hid}' AND published AND event_type='HabitDayRevoked'""")
+        sql("savings_db", f"SELECT 1 / (count(*)=2)::int FROM savings_reversals WHERE habit_id='{hid}'")
+        assert call(8080, "GET", "/api/savings/me", token=registered_token)["totalSaved"] == 800
     stats = call(8080, "GET", path + "/stats", token=registered_token)
     assert stats["currentStreak"] == 1 and stats["longestStreak"] == 4, stats
     assert stats["totalSuccessfulDays"] == 7 and stats["relapseCount"] == 2, stats

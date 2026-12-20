@@ -114,3 +114,38 @@ class HabitDayOutboxPublisher(
         }
     }
 }
+
+@Component
+class RevocationPublisher(
+    private val changes: com.coinhabit.habit_service.repository.HabitChanges,
+    private val rabbit: RabbitTemplate
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Scheduled(fixedDelayString = "PT5S", initialDelayString = "PT5S")
+    fun publish() {
+        for (row in changes.findTop100ByEventTypeAndPublishedFalseOrderByCreatedAtAsc("HabitDayRevoked")) {
+            try {
+                val receipt = CorrelationData(UUID.randomUUID().toString())
+                val event = mapOf(
+                    "version" to 1, "eventId" to row.id, "originalEventId" to row.originalEventId,
+                    "userId" to row.userId, "habitId" to row.habitId, "successfulDay" to row.dayDate,
+                    "amount" to row.amount, "occurredAt" to row.createdAt
+                )
+                rabbit.convertAndSend("habit.events", "habit.day.revoked", event, receipt)
+                if (!receipt.future.get(10, TimeUnit.SECONDS).ack || receipt.returned != null) {
+                    log.warn("Unconfirmed revocation {}", row.id)
+                    continue
+                }
+                row.published = true
+                changes.save(row)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (e: Exception) {
+                log.warn("Revocation {} pending retry", row.id, e)
+                return
+            }
+        }
+    }
+}

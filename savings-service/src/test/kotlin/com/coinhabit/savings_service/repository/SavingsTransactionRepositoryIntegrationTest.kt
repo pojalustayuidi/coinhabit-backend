@@ -14,6 +14,7 @@ import java.util.UUID
 @SpringBootTest
 @Transactional
 class SavingsTransactionRepositoryIntegrationTest @Autowired constructor(
+    private val listener: com.coinhabit.savings_service.listener.RevocationListener,
     private val repository: SavingsTransactionRepository
 ) {
 
@@ -71,6 +72,23 @@ class SavingsTransactionRepositoryIntegrationTest @Autowired constructor(
             BigDecimal("0.00"),
             totalSaved.setScale(2)
         )
+    }
+
+    @Test
+    fun `revocation before accrual and repeated delivery leave unrelated savings intact`() {
+        val user = UUID.randomUUID()
+        val tx = createTransaction(user, BigDecimal("3000"), BigDecimal("100"))
+        val event = com.coinhabit.savings_service.listener.Revocation(
+            1, UUID.randomUUID(), tx.eventId, user, tx.habitId, tx.successfulDay,
+            tx.savedAmount, java.time.Instant.now()
+        )
+        listener.receive(event)
+        assertEquals(0, repository.getTotalSavedByUserId(user).signum())
+        repository.save(tx)
+        repository.save(createTransaction(user, BigDecimal("1500"), BigDecimal("50")))
+        listener.receive(event)
+        listener.receive(event.copy(eventId = UUID.randomUUID()))
+        assertEquals(BigDecimal("50.00"), repository.getTotalSavedByUserId(user).setScale(2))
     }
 
     private fun createTransaction(
