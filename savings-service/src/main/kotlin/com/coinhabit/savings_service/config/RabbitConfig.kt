@@ -41,6 +41,8 @@ class RabbitConfig {
     fun savingsDayQueue(): Queue {
         return QueueBuilder
             .durable(QUEUE_NAME)
+            .deadLetterExchange(DEAD_LETTER_EXCHANGE)
+            .deadLetterRoutingKey(DEAD_LETTER_ROUTING_KEY)
             .build()
     }
 
