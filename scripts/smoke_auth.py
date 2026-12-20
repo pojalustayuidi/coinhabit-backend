@@ -162,7 +162,25 @@ def main():
             time.sleep(2)
 
     # Includes the original ownership fixture of 100.
+    game = "/api/gamification/"
+    def await_xp(expected):
+        deadline = time.monotonic() + 90
+        while True:
+            result = call(8080, "GET", game + "progress", token=registered_token)
+            if result["xp"] == expected:
+                return result
+            assert time.monotonic() < deadline, result
+            time.sleep(2)
+
     await_balance(1000)
+    assert await_xp(90)["level"] == 2
+    call(8080, "GET", game + "progress", token=owner, expected=401)
+    assert call(8080, "GET", game + "progress", token=other)["xp"] == 0
+    call(8080, "PUT", game + "leaderboard/me", {"nickname":"Guest"}, other, 403)
+    call(8080, "PUT", game + "leaderboard/me", {"nickname":"Tester"}, registered_token, 204)
+    member = next(p for p in call(8080, "GET", game + "leaderboard", token=registered_token) if p["mine"])
+    assert member["xp"] == 0 and set(member) == {"rank","nickname","xp","level","mine"}
+    call(8080, "DELETE", game + "leaderboard/me", token=registered_token, expected=204)
     outage = os.getenv("TEST_BROKER_OUTAGE") == "1"
     if outage:
         subprocess.run(["docker", "compose", "stop", "rabbitmq"], check=True)
@@ -225,6 +243,10 @@ def main():
     for route in ("transactions?size=101", "transactions?page=-1", "analytics?period=bad",
                   "analytics?from=2025-01-02&to=2025-01-01", "analytics?from=invalid"):
         savings(route, status=400)
+    assert await_xp(70)["level"] == 2
+    badges = call(8080, "GET", game + "achievements", token=registered_token)
+    assert {b["code"] for b in badges if b["earned"]} == {"STREAK_1", "STREAK_3"}
+    assert len(call(8080, "GET", game + "transactions", token=registered_token)) == 7
     print("PASS: net reports, pagination, goal progress and isolation")
     print("PASS: calendar, historical rates, duplicate reports and streaks")
     print("PASS: SMTP outage, registration/login, independent guests, all-service JWT rejection, ownership, upgrade with persisted data")

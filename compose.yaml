@@ -183,6 +183,42 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  gamification-service:
+    build:
+      context: .
+      args:
+        SERVICE: gamification-service
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: jdbc:postgresql://postgres:5432/gamification_db
+      AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8083;
+          printf 'GET /api/gamification/progress HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r proto code rest <&3;
+          test "$$code" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      init-databases:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.28-alpine
     ports:
@@ -192,6 +228,7 @@ services:
     depends_on:
       auth-service: {condition: service_healthy}
       habit-service: {condition: service_healthy}
+      gamification-service: {condition: service_healthy}
       savings-service: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
