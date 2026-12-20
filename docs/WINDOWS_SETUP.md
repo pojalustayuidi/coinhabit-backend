@@ -8,7 +8,7 @@
 ```powershell
 git clone https://github.com/pojalustayuidi/coinhabit-backend.git
 cd coinhabit-backend
-git switch feat/backend-10-isolation
+git switch release/v1.0.0-rc1
 powershell.exe -File .\scripts\start.ps1
 ```
 
@@ -72,72 +72,6 @@ adb reverse tcp:8080 tcp:8080
 docker compose down
 ```
 
-## Обновление существующего окружения
+Для обновления используйте ту же директорию и исходный .env. Сохраните резервную копию баз перед первым переходом. Не меняйте имя проекта Compose, иначе Docker может создать другой набор томов. Команда docker compose down сохраняет именованные тома. Не используйте флаг -v для базы с нужными данными.
 
-1. Остановить старые приложения, сохранить резервные копии всех трёх БД (например, через
-   `pg_dump` в pgAdmin с форматом Custom). Убедиться, что пароли `.env` соответствуют
-   существующим ролям. Не удалять volumes и не выполнять `down -v`.
-2. Собрать новую ветку и выполнить `docker compose up -d --build`. Init job создаст только
-   отсутствующие habit_db/savings_db, в том числе на старом postgres volume.
-3. Auth применяет Flyway V1 автоматически: существующая схема принимается как baseline 0;
-   новая создаётся с нуля. Затем Hibernate только проверяет схему (`validate`). Миграция
-   PostgreSQL транзакционная: ID, password_hash, role и true-флаги остаются прежними;
-   null-флаг становится false. Добавляется is_guest=false, email/password_hash допускают
-   NULL только у гостя, вводится нормализованная уникальность email.
-4. Если адреса существующих аккаунтов отличаются только регистром или пробелами, миграция
-   остановится, не объединяя их. Нужна ручная проверка владельцев и разрешение конфликта
-   до повторного запуска. Не удалять записи автоматически. Перевод email в lowercase может
-   потребовать повторный вход для старого JWT с ненормализованным subject.
-5. Проверить `/api/auth/me`, вход, чтение привычек/целей/накоплений. Неподтверждённые старые
-   аккаунты получают доступ без искусственного выставления verified=true. Старые ссылки
-   остаются действительными до исходного истечения/использования или нового запроса.
-
-Habit/savings остаются на существующем Hibernate `update`; их таблицы и финансовые правила
-не мигрируют в рамках этой задачи. Понижение версии после появления гостей потребует
-возврата всех трёх БД из согласованной резервной копии: старый auth не поддерживает NULL
-email/password_hash. Автоматического разрушительного rollback нет.
-
-## Приложения из IDE / Gradle на хосте
-
-Нужен полный JDK 25 в JAVA_HOME. В отдельных PowerShell-окнах из корня репозитория загрузить
-переменные `.env` в окружение процесса (Spring Boot сам `.env` не читает):
-
-```powershell
-Get-Content .env | ForEach-Object {
-    if ($_ -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-        [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
-    }
-}
-$env:DB_PASSWORD = $env:POSTGRES_PASSWORD
-$env:SMTP_HOST = 'localhost'
-docker compose up -d --wait postgres rabbitmq
-docker compose run --rm init-databases
-```
-
-В первом окне `auth-service\gradlew.bat -p auth-service bootRun`, во втором
-`habit-service\gradlew.bat -p habit-service bootRun`, в третьем
-`savings-service\gradlew.bat -p savings-service bootRun`. Порты не должны быть заняты
-контейнерными экземплярами приложений. По умолчанию используются БД на localhost:15432.
-DB_URL/DB_USER можно задать отдельно каждому процессу; JWT_SECRET одинаков во всех.
-
-## Проверки
-
-На одноразовой тестовой БД с той же инфраструктурой и переменными окружения:
-
-```powershell
-auth-service\gradlew.bat -p auth-service build
-habit-service\gradlew.bat -p habit-service build
-savings-service\gradlew.bat -p savings-service build
-```
-
-Cross-service smoke требует Python 3 и запущенного полного Compose. Использовать только
-одноразовый стек: скрипт создаёт пользователей, привычку, цель и тестовую подтверждённую
-транзакцию через psql. Для проверки недоступного SMTP запустить без mail-профиля, с
-SMTP_HOST=127.0.0.1 и SMTP_PORT=1 в `.env`, пересоздав auth контейнер.
-
-```powershell
-python scripts/smoke_auth.py
-```
-
-JUnit XML/HTML: `<service>/build/test-results/test` и `<service>/build/reports/tests/test`.
-GitHub Actions содержит сборку/тесты и отдельный полный Compose smoke без SMTP.
+Для защиты откройте [Swagger UI](http://127.0.0.1:8080/swagger/). Сценарий демонстрации и запуск Grafana приведены в [README](../README.md).
