@@ -110,19 +110,8 @@ services:
       DB_USER: ch_habit
       DB_PASSWORD: ${HABIT_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
-      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_AUTH: ${SMTP_AUTH:-false}
-      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
-      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-false}
-      MAIL_FROM: ${MAIL_FROM:-noreply@coinhabit.local}
-      VERIFICATION_URL: ${VERIFICATION_URL:-http://localhost:8080/api/auth/verify-email}
     healthcheck:
       test:
         - CMD
@@ -155,19 +144,8 @@ services:
       DB_USER: ch_savings
       DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
-      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_AUTH: ${SMTP_AUTH:-false}
-      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
-      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-false}
-      MAIL_FROM: ${MAIL_FROM:-noreply@coinhabit.local}
-      VERIFICATION_URL: ${VERIFICATION_URL:-http://localhost:8080/api/auth/verify-email}
     healthcheck:
       test:
         - CMD
@@ -200,8 +178,6 @@ services:
       DB_USER: ch_gamification
       DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
-      JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     healthcheck:
