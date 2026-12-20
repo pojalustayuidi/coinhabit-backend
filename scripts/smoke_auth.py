@@ -23,7 +23,11 @@ def call(port, method, path, body=None, token=None, expected=200):
     except urllib.error.HTTPError as error:
         code, raw = error.code, error.read()
     assert code == expected, f"{method} {path}: expected {expected}, got {code}"
-    return json.loads(raw) if raw else None
+    result = json.loads(raw) if raw else None
+    if code in (401, 403, 404):
+        assert result["status"] == code and result["code"] and result["message"]
+        assert len(result["requestId"]) == 32
+    return result
 
 
 def sql(database, statement):
@@ -32,7 +36,7 @@ def sql(database, statement):
 
 
 def wait_ready():
-    for port, path in [(8080, "/api/auth/me"), (8080, "/api/habits"), (8080, "/api/savings/me")]:
+    for port, path in [(8080, "/api/auth/me"), (8080, "/api/habits"), (8080, "/api/savings/me"), (8080, "/api/gamification/progress")]:
         deadline = time.monotonic() + 180
         while True:
             try:
@@ -122,7 +126,7 @@ def main():
                   fake_token(owner_id, None, secret), fake_token("bad-uuid", int(time.time()) + 60, secret),
                   fake_token(owner_id, int(time.time()) + 60, "another-secret-value-at-least-32-bytes")]
     for invalid in bad_tokens:
-        for port, path in [(8080, "/api/auth/me"), (8080, "/api/habits"), (8080, "/api/savings/me")]:
+        for port, path in [(8080, "/api/auth/me"), (8080, "/api/habits"), (8080, "/api/savings/me"), (8080, "/api/gamification/progress")]:
             call(port, "GET", path, token=invalid, expected=401)
     # Authenticated principal comes exclusively from the token, not request query parameters.
     assert call(8080, "GET", f"/api/savings/me?userId={owner_id}", token=other)["totalSaved"] == 0

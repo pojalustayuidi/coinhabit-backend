@@ -1,10 +1,15 @@
-name: Backend MVP auth
+name: CoinHabit backend
 on:
   pull_request:
   push:
     branches: [main]
 permissions:
   contents: read
+env:
+  AUTH_DB_PASSWORD: ci-auth-only
+  HABIT_DB_PASSWORD: ci-habit-only
+  SAVINGS_DB_PASSWORD: ci-savings-only
+  GAMIFICATION_DB_PASSWORD: ci-gamification-only
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -60,10 +65,14 @@ jobs:
           services:
             habit-service:
               environment:
+                DB_USER: postgres
+                DB_PASSWORD: ${POSTGRES_PASSWORD}
                 SPRING_FLYWAY_ENABLED: "false"
                 SPRING_JPA_HIBERNATE_DDL_AUTO: update
             savings-service:
               environment:
+                DB_USER: postgres
+                DB_PASSWORD: ${POSTGRES_PASSWORD}
                 SPRING_FLYWAY_ENABLED: "false"
                 SPRING_JPA_HIBERNATE_DDL_AUTO: update
           YAML
@@ -79,6 +88,7 @@ jobs:
           done
           test "$delivered" = 9
           docker compose stop nginx habit-service savings-service
+          docker compose rm -f init-databases
           cat > snapshot.sh <<'SH'
           set -eu
           for pair in habit_db:habits habit_db:habit_day_records habit_db:habit_change_outbox savings_db:savings_transactions savings_db:savings_reversals savings_db:savings_goals; do
@@ -100,6 +110,30 @@ jobs:
           for db in habit_db savings_db; do
             docker compose exec -T postgres psql -U postgres -d "$db" -At -v ON_ERROR_STOP=1 \
               -c "SELECT count(*) FROM flyway_schema_history WHERE version='1' AND success" | grep -qx 1
+          done
+      - name: Verify database isolation and ownership
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d coinhabit_auth <<'SQL'
+          DO $$
+          DECLARE
+            svc text;
+            db text;
+            own text;
+          BEGIN
+            FOREACH svc IN ARRAY ARRAY['auth','habit','savings','gamification'] LOOP
+              own := CASE WHEN svc='auth' THEN 'coinhabit_auth' ELSE svc || '_db' END;
+              FOREACH db IN ARRAY ARRAY['coinhabit_auth','habit_db','savings_db','gamification_db'] LOOP
+                IF has_database_privilege('ch_' || svc, db, 'CONNECT') <> (db=own) THEN
+                  RAISE EXCEPTION 'Invalid grant for % on %', svc, db;
+                END IF;
+              END LOOP;
+            END LOOP;
+          END $$;
+          SQL
+          for pair in coinhabit_auth:auth habit_db:habit savings_db:savings gamification_db:gamification; do
+            role=ch_${pair#*:}
+            docker compose exec -T postgres psql -U postgres -d "${pair%:*}" -At -v ON_ERROR_STOP=1 \
+              -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tableowner <> '$role'" | grep -qx 0
           done
       - run: docker compose exec -T nginx nginx -t
       - name: Exercise cross-service ownership, corrections and broker recovery
