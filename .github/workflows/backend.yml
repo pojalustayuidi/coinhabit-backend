@@ -11,6 +11,12 @@ env:
   SAVINGS_DB_PASSWORD: ci-savings-only
   GAMIFICATION_DB_PASSWORD: ci-gamification-only
 jobs:
+  windows-setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: .\scripts\check_setup.ps1
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -102,7 +108,12 @@ jobs:
           SH
           bash snapshot.sh > before.txt
           test -s before.txt
+      - name: Exercise PowerShell startup with Docker
+        if: matrix.schema == 'clean'
+        shell: pwsh
+        run: ./scripts/start.ps1
       - name: Start services with Flyway
+        if: matrix.schema != 'clean'
         run: docker compose up -d --build --wait --wait-timeout 300
       - name: Verify preserved records and applied migrations
         if: matrix.schema == 'legacy'
