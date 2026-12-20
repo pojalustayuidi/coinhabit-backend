@@ -43,3 +43,17 @@ py -3 scripts/check_monitoring.py
 ```powershell
 docker compose -f compose.yaml -f compose.monitoring.yaml down
 ```
+
+## Демонстрация API
+
+После запуска откройте [Swagger UI](http://127.0.0.1:8080/swagger/) или скачайте [OpenAPI JSON](http://127.0.0.1:8080/swagger/openapi.json).
+
+1. Раскройте POST /api/auth/guest, нажмите Try it out и Execute. Скопируйте значение token без кавычек.
+2. В Authorize вставьте сам токен и подтвердите. Swagger добавляет Bearer автоматически.
+3. Выполните POST /api/habits с массивом из примера. Для демонстрации истории добавьте startDate за несколько дней до сегодняшнего дня.
+4. В GET /api/habits скопируйте id. Откройте history и stats, затем POST /api/habits/{id}/relapses с датой вчерашнего дня.
+5. Сравните /api/savings/summary и /api/gamification/progress после доставки событий. Обновление асинхронное.
+6. Завершите через Authorize → Logout. Сохраните гостевой токен приватно, если хотите вернуться к этим данным.
+
+Спецификация хранится в nginx/openapi.json. При изменении API обновляйте её и пересобирайте nginx.
+CI сравнивает пары метод и маршрут с контроллерами и проверяет четыре запроса в браузере.
