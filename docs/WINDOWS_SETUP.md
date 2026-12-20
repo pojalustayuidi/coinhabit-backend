@@ -8,36 +8,21 @@
 ```powershell
 git clone https://github.com/pojalustayuidi/coinhabit-backend.git
 cd coinhabit-backend
-git switch feat/backend-02-nginx
+git switch feat/backend-10-isolation
 powershell.exe -File .\scripts\start.ps1
 ```
 
-Скрипт сохраняет существующий .env. Для старой БД используйте исходный .env. Для новой установки вручную вместо скрипта можно выполнить следующие команды один раз.
+При первом переходе с предыдущей ветки сохраните исходный .env и резервную копию баз.
+Скрипт добавляет четыре отсутствующих пароля приложений. Существующие значения оставляет без изменений.
+Для запуска без PowerShell заполните в .env все семь секретов независимыми случайными значениями.
 
-```powershell
-if (Test-Path .env) { throw "Existing .env" }
-Copy-Item .env.example .env
-```
+Инициализация рассчитана на выделенный PostgreSQL проекта. Она ограничивает CONNECT к четырём
+базам и передаёт таблицы postgres из схемы public соответствующим ролям ch_auth, ch_habit,
+ch_savings и ch_gamification. Приложения сами выполняют миграции в своей схеме.
+Для сторонних клиентов с отдельными ролями потребуется явное разрешение CONNECT.
+Администратор postgres сохраняет доступ. При локальном запуске вне Docker укажите
+DB_USER и DB_PASSWORD соответствующего приложения.
 
-Создать три независимых случайных значения в `.env` (PowerShell 5.1+):
-
-```powershell
-function New-CoinHabitSecret {
-    $bytes = New-Object byte[] 48
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-    return [Convert]::ToBase64String($bytes)
-}
-$lines = Get-Content .env
-foreach ($key in @('POSTGRES_PASSWORD', 'RABBITMQ_PASSWORD', 'JWT_SECRET')) {
-    $value = New-CoinHabitSecret
-    $lines = $lines -replace "^$key=.*$", "$key=$value"
-}
-$lines | Set-Content -Encoding Ascii .env
-```
-
-Повторно генератор для существующей БД не запускать: смена переменной пароля не меняет
-пароль роли внутри PostgreSQL/RabbitMQ, а смена JWT_SECRET аннулирует все текущие JWT.
 Файл `.env` исключён из Git и Docker build context. Значения в примере пустые намеренно.
 
 ```powershell
@@ -47,7 +32,7 @@ docker compose ps
 docker compose logs --tail=100 auth-service habit-service savings-service
 ```
 
-Запускаются PostgreSQL, RabbitMQ, идемпотентное создание habit_db/savings_db и все три приложения.
+Запускаются PostgreSQL, RabbitMQ, идемпотентное создание habit_db/savings_db/gamification_db и все четыре приложения.
 Отсутствие SMTP не блокирует запуск, регистрацию и вход. Для локальных писем:
 
 ```powershell
