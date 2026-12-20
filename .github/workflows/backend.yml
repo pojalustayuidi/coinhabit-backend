@@ -79,7 +79,7 @@ jobs:
           docker compose stop nginx habit-service savings-service
           cat > snapshot.sh <<'SH'
           set -eu
-          for pair in habit_db:habits habit_db:habit_day_records habit_db:habit_change_outbox savings_db:savings_transactions savings_db:savings_goals; do
+          for pair in habit_db:habits habit_db:habit_day_records habit_db:habit_change_outbox savings_db:savings_transactions savings_db:savings_reversals savings_db:savings_goals; do
             db=${pair%:*}
             table=${pair#*:}
             docker compose exec -T postgres psql -U postgres -d "$db" -At -v ON_ERROR_STOP=1 \
@@ -100,7 +100,9 @@ jobs:
               -c "SELECT count(*) FROM flyway_schema_history WHERE version='1' AND success" | grep -qx 1
           done
       - run: docker compose exec -T nginx nginx -t
-      - name: Exercise cross-service guest ownership and conversion
+      - name: Exercise cross-service ownership, corrections and broker recovery
+        env:
+          TEST_BROKER_OUTAGE: ${{ matrix.schema == 'clean' && '1' || '0' }}
         run: python3 scripts/smoke_auth.py
       - name: Diagnostic logs
         if: failure()
