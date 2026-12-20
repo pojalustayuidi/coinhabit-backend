@@ -64,7 +64,7 @@ class HabitService(
         resumedAt ?: startDate, relapse(), today(now), ZoneId.of(timezone)
     )
     private fun Habit.daily() = monthlySpend.divide(BigDecimal("30"), 2, RoundingMode.HALF_UP)
-    private fun Habit.pending(now: Instant) = HabitDayPlanner.planCompletedDays(
+    private fun Habit.pending(now: Instant) = HabitDayPlanner.window(
         resumedAt ?: startDate, relapse(), today(now), ZoneId.of(timezone), lastRecordedDay
     )
 
@@ -95,8 +95,8 @@ class HabitService(
     fun getHabit(id: UUID, owner: UUID) = owned(id, owner).response(clock.instant())
 
     // Update the cursor, estimate and durable events under the same row lock.
-    private fun settle(h: Habit, now: Instant, exclude: LocalDate? = null) {
-        val days = h.pending(now).filterNot { it.successfulDay == exclude }
+    private fun settle(h: Habit, now: Instant, exclude: LocalDate? = null, limit: Int = Int.MAX_VALUE) {
+        val days = h.pending(now).planned(limit).filterNot { it.successfulDay == exclude }
         if (days.isEmpty()) return
         val id = requireNotNull(h.id)
         val events = days.map { day ->
@@ -117,9 +117,12 @@ class HabitService(
     }
 
     @Transactional
-    fun process(id: UUID) {
-        val habit = habitRepository.findById(id).orElse(null) ?: return
-        if (habit.status == "active") settle(habit, clock.instant())
+    fun process(id: UUID): Boolean {
+        val habit = habitRepository.findById(id).orElse(null) ?: return false
+        if (habit.status != "active") return false
+        val now = clock.instant()
+        settle(habit, now, limit = 100)
+        return habit.pending(now).size > 0
     }
 
     @Transactional
@@ -185,7 +188,7 @@ class HabitService(
         val old = calendar.findByHabitIdAndDayDate(id, day)
         if (old?.status == "RELAPSED" || h.lastRelapseAt?.let { h.today(it) } == day)
             return Report(false, day, h.response(now))
-        require(day == today || old?.status == "SUCCESS" || h.pending(now).any { it.successfulDay == day }) {
+        require(day == today || old?.status == "SUCCESS" || day in h.pending(now)) {
             "Нет данных за эту дату"
         }
         val total = h.completedDaysBeforeCurrentStreak + h.streak(now)
@@ -218,12 +221,12 @@ class HabitService(
         val start = from ?: maxOf(h.today(h.startDate), end.minusDays(29))
         require(start <= end && end <= today && start >= end.minusDays(365)) { "Период до 366 дней" }
         val rows = calendar.findAllByHabitIdAndDayDateBetween(id, start, end).associateBy { it.dayDate }
-        val pending = if (h.status == "active") h.pending(now).map { it.successfulDay }.toSet() else emptySet()
+        val pending = if (h.status == "active") h.pending(now) else null
         return start.datesUntil(end.plusDays(1)).toList().map { day ->
             val row = rows[day]
             when {
                 row != null -> Entry(day, row.status, row.amount)
-                day in pending -> Entry(day, "SUCCESS", h.daily())
+                pending != null && day in pending -> Entry(day, "SUCCESS", h.daily())
                 day == today && h.status == "active" -> Entry(day, "PENDING", BigDecimal.ZERO)
                 else -> Entry(day, "NO_DATA", BigDecimal.ZERO)
             }
@@ -237,8 +240,7 @@ class HabitService(
         val view = h.response(now)
         val records = calendar.findAllByHabitIdOrderByDayDateAsc(id)
         val starts = records.filter { it.startsSeries }.map { it.dayDate }.toSet()
-        val successes = records.filter { it.status == "SUCCESS" }.map { it.dayDate } +
-            if (h.status == "active") h.pending(now).map { it.successfulDay } else emptyList()
+        val successes = records.filter { it.status == "SUCCESS" }.map { it.dayDate }
         var best = view.currentStreakDays
         var run = 0
         var previous: LocalDate? = null
@@ -246,6 +248,12 @@ class HabitService(
             run = if (previous?.plusDays(1) == day && day !in starts && h.resumedAt?.let { h.today(it) } != day) run + 1 else 1
             best = maxOf(best, run)
             previous = day
+        }
+        // Extend the last stored run without enumerating the pending interval.
+        if (h.status == "active") {
+            val pending = h.pending(now)
+            val prefix = if (previous?.plusDays(1) == pending.first && pending.first > pending.streakStart) run else 0
+            best = maxOf(best, prefix + pending.size)
         }
         return Stats(view.currentStreakDays, best, view.totalSuccessfulDays,
             records.count { it.status == "RELAPSED" }, view.savedAmount)

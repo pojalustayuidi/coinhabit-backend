@@ -66,3 +66,7 @@ docker compose -f compose.yaml -f compose.monitoring.yaml down
 
 Спецификация хранится в nginx/openapi.json. При изменении API обновляйте её и пересобирайте nginx.
 CI сравнивает пары метод и маршрут с контроллерами и проверяет четыре запроса в браузере.
+
+## Сервер
+
+[Развёртывание в Coolify и переход со старой очереди RabbitMQ](docs/COOLIFY_RU.md)

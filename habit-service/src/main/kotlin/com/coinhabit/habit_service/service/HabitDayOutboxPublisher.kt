@@ -22,7 +22,7 @@ class HabitDayOutboxPublisher(
     )
 
     @Scheduled(
-        fixedDelayString = "PT1M",
+        fixedDelayString = "PT3S",
         initialDelayString = "PT10S"
     )
     fun publishPendingEvents() {
@@ -88,13 +88,6 @@ class HabitDayOutboxPublisher(
                 record.published = true
                 outboxRepository.save(record)
 
-                logger.info(
-                    "Опубликован успешный день {} привычки {}, monthlySpend={}",
-                    record.successfulDay,
-                    record.habitId,
-                    record.monthlySpend
-                )
-
             } catch (exception: InterruptedException) {
                 Thread.currentThread().interrupt()
 
@@ -110,6 +103,8 @@ class HabitDayOutboxPublisher(
                     record.id,
                     exception
                 )
+                // Leave the remaining batch pending while the broker is unavailable.
+                return
             }
         }
     }
