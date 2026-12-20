@@ -41,10 +41,15 @@ services:
   init-databases:
     image: postgres:17-alpine
     environment:
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Run scripts/start.ps1}
+      HABIT_DB_PASSWORD: ${HABIT_DB_PASSWORD:?Run scripts/start.ps1}
+      SAVINGS_DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Run scripts/start.ps1}
+      GAMIFICATION_DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Run scripts/start.ps1}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - ./init-db.sql:/init-db.sql:ro
-    command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "coinhabit_auth", "-v", "ON_ERROR_STOP=1", "-f", "/init-db.sql"]
+      - ./db-roles.sql:/db-roles.sql:ro
+    command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "coinhabit_auth", "-v", "ON_ERROR_STOP=1", "-f", "/init-db.sql", "-f", "/db-roles.sql"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,8 +62,8 @@ services:
     environment:
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/coinhabit_auth
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_USER: ch_auth
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
       JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
@@ -102,8 +107,8 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/habit_db
       AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_USER: ch_habit
+      DB_PASSWORD: ${HABIT_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
       JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
@@ -147,8 +152,8 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/savings_db
       AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_USER: ch_savings
+      DB_PASSWORD: ${SAVINGS_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
       JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
@@ -192,8 +197,8 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/gamification_db
       AUTH_SESSION_URL: http://auth-service:8080/api/auth/session
-      DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_USER: ch_gamification
+      DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:?Run scripts/start.ps1}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
       JWT_GUEST_EXPIRATION: ${JWT_GUEST_EXPIRATION:-604800000}
