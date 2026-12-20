@@ -208,7 +208,7 @@ services:
           exec 3<>/dev/tcp/127.0.0.1/8083;
           printf 'GET /api/gamification/progress HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
           read -r proto code rest <&3;
-          test "$code" = 401
+          test "$$code" = 401
       interval: 10s
       timeout: 5s
       retries: 12
