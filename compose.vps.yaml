@@ -46,6 +46,7 @@ services:
 
   # Also runs against pre-existing postgres volumes (init scripts only run once).
   init-databases:
+    restart: "no"
     mem_limit: 64m
     logging:
       driver: json-file
