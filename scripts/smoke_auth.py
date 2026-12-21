@@ -80,12 +80,21 @@ def main():
     owner_id = str(uuid.UUID(first["user"]["id"]))
     assert owner_id != second["user"]["id"]
     assert first["user"]["isGuest"] and first["user"]["email"] == ""
+    # Keep both fixtures away from local midnight while the broker is offline.
+    # Otherwise the scheduler can legitimately add a new day at both daily rates.
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    near_midnight = now.hour in (23, 0)
+    zone = "Pacific/Honolulu" if near_midnight else "UTC"
+    today = now.astimezone(timezone(timedelta(hours=-10)) if near_midnight else timezone.utc).date()
     habits = [{"title": "Smoke habit", "monthlySpend": 3000}]
+    if near_midnight:
+        habits[0]["timezone"] = zone
     call(8080, "POST", "/api/habits", habits, owner, 201)
     owned_habits = call(8080, "GET", "/api/habits", token=owner)
     habit_id = str(uuid.UUID(owned_habits[0]["id"]))
     assert call(8080, "GET", "/api/habits", token=other) == []
-    call(8080, "PUT", f"/api/habits/{habit_id}", habits[0], other, 403)
+    call(8080, "PUT", f"/api/habits/{habit_id}", {"title": "Smoke habit", "monthlySpend": 3000}, other, 403)
     call(8080, "PATCH", f"/api/habits/{habit_id}/archive", token=other, expected=403)
     call(8080, "POST", f"/api/habits/{habit_id}/relapse", token=other, expected=403)
     goal = call(8080, "POST", "/api/savings/goals", {"title": "Smoke goal", "targetAmount": 1000}, owner, 201)
@@ -132,7 +141,7 @@ def main():
     assert call(8080, "GET", f"/api/savings/me?userId={owner_id}", token=other)["totalSaved"] == 0
     path = "/api/habits/" + habit_id
     call(8080, "GET", path, token=other, expected=403)
-    assert call(8080, "GET", path, token=registered_token)["timezone"] == "UTC"
+    assert call(8080, "GET", path, token=registered_token)["timezone"] == zone
     changed = call(8080, "PATCH", path, {"title": "  Edited  "}, registered_token)
     assert changed["title"] == "Edited" and changed["monthlySpend"] == 3000
     call(8080, "PATCH", path, {}, registered_token, 400)
@@ -142,12 +151,10 @@ def main():
     assert call(8080, "POST", path + "/restore", token=registered_token)["currentStreakDays"] == 0
     for extra in ({"timezone": "Wrong/City"}, {"startDate": "2999-01-01"}):
         call(8080, "POST", "/api/habits", [{**habits[0], **extra}], registered_token, 400)
-    from datetime import datetime, timedelta, timezone
-    today = datetime.now(timezone.utc).date()
     def days_ago(n):
         return (today - timedelta(days=n)).isoformat()
 
-    call(8080, "POST", "/api/habits", [{"title": "Calendar", "startDate": days_ago(9),
+    call(8080, "POST", "/api/habits", [{"title": "Calendar", "timezone": zone, "startDate": days_ago(9),
          "monthlySpend": 3000}], registered_token, 201)
     items = call(8080, "GET", "/api/habits", token=registered_token)
     path = "/api/habits/" + next(h["id"] for h in items if h["title"] == "Calendar")
