@@ -216,6 +216,12 @@ jobs:
           probe() { docker compose exec -T nginx wget -S -O- "http://127.0.0.1:8080$1" 2>&1 || true; }
           probe /api/auth/me | grep 'HTTP/1.1 401'
           probe /swagger/ | grep 'HTTP/1.1 404'
+          docs() { docker compose exec -T nginx wget -qO- "http://127.0.0.1:8080/swagger-ui$1"; }
+          docs "" | cmp - nginx/index.html
+          docs /index.html | cmp - nginx/index.html
+          docs /openapi.json | cmp - nginx/openapi.json
+          docs /swagger-ui.css > /dev/null
+          docs /swagger-ui-bundle.js > /dev/null
           docker compose exec -T rabbitmq rabbitmqctl list_queues name arguments | grep 'coinhabit.savings.days[[:space:]]' | grep -F 'coinhabit.savings.dlx'
       - name: Record VPS usage and reject restarts
         run: |
