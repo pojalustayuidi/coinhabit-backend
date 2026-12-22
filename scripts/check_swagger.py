@@ -46,7 +46,7 @@ with sync_playwright() as pw:
         response = page.request.get(base + "/swagger/" + name + ".json")
         assert response.ok and response.json() == document, name
     page.wait_for_function("n => document.querySelectorAll('.opblock').length === n", arg=len(expected))
-    selector = page.locator(".topbar select")
+    selector = page.locator("#service")
     assert selector.locator("option").all_text_contents() == [
         "Все сервисы", *(title for title, _ in SERVICES.values())
     ]
@@ -71,8 +71,16 @@ with sync_playwright() as pw:
         block.locator(".try-out__btn").click()
         with page.expect_response(base + "/api/" + path) as result:
             block.locator("button.execute").click()
+        if result.value.request.headers.get("authorization") != "Bearer " + guest.json()["token"]:
+            raise AssertionError(f"{tag}: missing or changed Bearer token after switch")
         assert result.value.status == 200, (tag, result.value.status)
     selector.select_option(label="Все сервисы")
     page.wait_for_function("n => document.querySelectorAll('.opblock').length === n", arg=len(expected))
+    page.evaluate("() => { ui.authActions.logout(['BearerJWT']) }")
+    selector.select_option(label="Auth Service")
+    page.locator("#operations-Auth-get_auth_me").wait_for()
+    page.wait_for_function("n => document.querySelectorAll('.opblock').length === n",
+                           arg=sum(map(len, grouped["auth"]["paths"].values())))
+    assert not page.evaluate("() => ui.authSelectors.authorized().has('BearerJWT')")
     browser.close()
 print("PASS: OpenAPI, controller coverage and Swagger UI switching and authenticated requests for all four services")

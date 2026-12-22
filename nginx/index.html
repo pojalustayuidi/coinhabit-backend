@@ -4,27 +4,59 @@
 <title>CoinHabit · API</title>
 <link rel="stylesheet" href="./swagger-ui.css">
 <style>
-.swagger-ui .topbar .download-url-wrapper { flex: 1; }
-.swagger-ui .topbar .download-url-wrapper select { min-width: 180px; }
+.service-bar {background:#20282b;color:white;padding:14px 5%;font:600 16px system-ui}
+.service-bar select {font:inherit;margin:4px 12px;padding:6px;border-radius:4px}
 </style>
 </head><body style="margin:0">
+<div class="service-bar">
+<label for="service">CoinHabit API</label>
+<select id="service" disabled>
+<option value="./openapi.json">Все сервисы</option>
+<option value="./auth.json">Auth Service</option>
+<option value="./habit.json">Habit Service</option>
+<option value="./savings.json">Savings Service</option>
+<option value="./gamification.json">Gamification Service</option>
+</select>
+<span id="status" role="status"></span>
+</div>
 <div id="swagger-ui"></div>
 <script src="./swagger-ui-bundle.js"></script>
-<script src="./swagger-ui-standalone-preset.js"></script>
 <script>
+const selector = document.getElementById('service');
+const statusText = document.getElementById('status');
+let active = selector.value;
+const contracts = new Set(Array.from(selector.options, option => option.value));
 window.ui = SwaggerUIBundle({
-  urls: [
-    {name:'Все сервисы', url:'./openapi.json'},
-    {name:'Auth Service', url:'./auth.json'},
-    {name:'Habit Service', url:'./habit.json'},
-    {name:'Savings Service', url:'./savings.json'},
-    {name:'Gamification Service', url:'./gamification.json'}
-  ],
-  'urls.primaryName':'Все сервисы',
-  dom_id:'#swagger-ui',validatorUrl:null,queryConfigEnabled:false,
-  presets:[SwaggerUIBundle.presets.apis,SwaggerUIStandalonePreset],
-  layout:'StandaloneLayout',
+  url:active, dom_id:'#swagger-ui',validatorUrl:null,queryConfigEnabled:false,
+  onComplete() { selector.disabled = false; },
   deepLinking:true,displayRequestDuration:true,filter:true,
   persistAuthorization:false,docExpansion:'list',defaultModelsExpandDepth:0
+});
+
+// Keep the same Swagger store and BearerJWT scheme. Logout remains authoritative.
+selector.addEventListener('change', async () => {
+  const next = selector.value;
+  if (!contracts.has(next)) return;
+  selector.disabled = true;
+  statusText.textContent = 'Загрузка…';
+  try {
+    const response = await fetch(next, {mode:'same-origin', redirect:'error'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const spec = await response.json();
+    if (!spec.paths || !spec.components?.securitySchemes?.BearerJWT) throw new Error('Invalid contract');
+    const switchToken = ui.authSelectors.authorized().getIn(['BearerJWT', 'value']);
+    ui.specActions.updateUrl(next);
+    ui.specActions.updateSpec(JSON.stringify(spec));
+    if (switchToken && !ui.authSelectors.authorized().has('BearerJWT')) {
+      ui.preauthorizeApiKey('BearerJWT', switchToken);
+    }
+    active = next;
+    statusText.textContent = '';
+  } catch {
+    selector.value = active;
+    statusText.textContent = 'Не удалось открыть раздел. Попробуйте ещё раз.';
+  } finally {
+    selector.disabled = false;
+  }
 });
 </script></body></html>
