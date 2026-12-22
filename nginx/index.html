@@ -3,12 +3,27 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CoinHabit · API</title>
 <link rel="stylesheet" href="./swagger-ui.css">
+<style>
+.swagger-ui .topbar .download-url-wrapper { flex: 1; }
+.swagger-ui .topbar .download-url-wrapper select { min-width: 180px; }
+</style>
 </head><body style="margin:0">
 <div id="swagger-ui"></div>
 <script src="./swagger-ui-bundle.js"></script>
+<script src="./swagger-ui-standalone-preset.js"></script>
 <script>
 window.ui = SwaggerUIBundle({
-  url:'./openapi.json',dom_id:'#swagger-ui',validatorUrl:null,queryConfigEnabled:false,
+  urls: [
+    {name:'Все сервисы', url:'./openapi.json'},
+    {name:'Auth Service', url:'./auth.json'},
+    {name:'Habit Service', url:'./habit.json'},
+    {name:'Savings Service', url:'./savings.json'},
+    {name:'Gamification Service', url:'./gamification.json'}
+  ],
+  'urls.primaryName':'Все сервисы',
+  dom_id:'#swagger-ui',validatorUrl:null,queryConfigEnabled:false,
+  presets:[SwaggerUIBundle.presets.apis,SwaggerUIStandalonePreset],
+  layout:'StandaloneLayout',
   deepLinking:true,displayRequestDuration:true,filter:true,
   persistAuthorization:false,docExpansion:'list',defaultModelsExpandDepth:0
 });
