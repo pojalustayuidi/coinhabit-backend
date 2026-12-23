@@ -107,17 +107,26 @@ class AuthService(
     @Transactional
     fun resendVerificationEmail(email: String) {
         val normalized = normalizeEmail(email)
-        if (!verificationEmailRateLimiter.tryAcquire(normalized)) return
-        val user = userRepository.findByEmail(normalized) ?: return
-        if (user.guest || user.emailVerified == true) return
+        if (!verificationEmailRateLimiter.tryAcquire(normalized)) {
+            logger.info("smtp.verification skipped reason=rate_limit")
+            return
+        }
+        val user = userRepository.findByEmail(normalized)
+        if (user == null || user.guest || user.emailVerified == true) {
+            logger.info("smtp.verification skipped reason=ineligible")
+            return
+        }
         val token = emailVerificationService.createVerificationToken(requireNotNull(user.id))
         check(TransactionSynchronizationManager.isSynchronizationActive())
         TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
             override fun afterCommit() {
+                val attempt = UUID.randomUUID()
+                logger.info("smtp.verification started attempt={}", attempt)
                 try {
                     verificationEmailSender.sendVerificationEmail(normalized, token)
-                } catch (_: Exception) {
-                    logger.warn("Не удалось отправить письмо подтверждения")
+                    logger.info("smtp.verification accepted attempt={}", attempt)
+                } catch (failure: Exception) {
+                    logger.warn("smtp.verification failed attempt={} reason={}", attempt, smtpReason(failure))
                 }
             }
         })
